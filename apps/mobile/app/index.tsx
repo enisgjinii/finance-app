@@ -1,0 +1,1 @@
+import { View,Text } from 'react-native'; export default function Home(){return <View style={{flex:1,padding:24,justifyContent:'center'}}><Text style={{fontSize:28,fontWeight:'700'}}>Finance Tracker</Text><Text style={{marginTop:8,color:'#64748b'}}>Expo shell ready for the shared offline-first data layer.</Text></View>}

@@ -1,0 +1,1 @@
+{"name":"@finance/engine","private":true,"type":"module","scripts":{"test":"node --test"},"exports":"./src/index.ts"}

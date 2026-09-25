@@ -1,0 +1,1 @@
+{"name":"mobile","private":true,"scripts":{"start":"expo start","android":"expo run:android"},"dependencies":{"expo":"latest","expo-router":"latest","expo-sqlite":"latest","expo-secure-store":"latest","expo-local-authentication":"latest","react":"latest","react-native":"latest"}}

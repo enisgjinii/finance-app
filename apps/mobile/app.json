@@ -1,0 +1,1 @@
+{"expo":{"name":"Finance Tracker","slug":"finance-tracker","scheme":"finance-tracker","plugins":["expo-router","expo-sqlite","expo-secure-store","expo-local-authentication"],"android":{"package":"com.enisgjini.financetracker"}}}
