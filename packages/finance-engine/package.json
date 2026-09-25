@@ -1,1 +1,15 @@
-{"name":"@finance/engine","private":true,"type":"module","scripts":{"test":"node --test"},"exports":"./src/index.ts"}
+{
+ "name": "@finance/engine",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "test": "node --test",
+  "typecheck": "tsc -p ."
+ },
+ "exports": {
+  ".": {
+   "types": "./src/index.ts",
+   "default": "./src/index.ts"
+  }
+ }
+}

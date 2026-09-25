@@ -1,7 +1,12 @@
 {
   "name": "finance-tracker-master",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "workspaces": ["apps/*", "packages/*"],
-  "scripts": {"dev:web": "npm --workspace apps/web run dev", "build:web": "npm --workspace apps/web run build", "test": "npm --workspace packages/finance-engine test"}
+  "scripts": {
+    "dev:web": "npm --workspace apps/web run dev",
+    "build:web": "npm --workspace apps/web run build",
+    "test": "npm --workspace packages/finance-engine test",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p packages/validation && tsc -p packages/sheets-client"
+  }
 }
