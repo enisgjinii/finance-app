@@ -7,6 +7,7 @@ import { InvoicesPage } from '../pages/InvoicesPage';
 import { PlanningPage } from '../pages/PlanningPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { TransactionsPage } from '../pages/TransactionsPage';
+import type { MessageKey } from '../i18n/en';
 
 export type PageKey = 'Overview' | 'Transactions' | 'Accounts' | 'Business' | 'Planning' | 'Invoices' | 'Settings';
 
@@ -22,15 +23,26 @@ export type PageProps = {
 };
 
 /** Kept in the prototype's original order (main nav shows these seven, the bottom bar repeats the last two). */
-export const NAV_PAGES: { key: PageKey; label: string; Icon: ComponentType<{ size?: number }> }[] = [
-  { key: 'Overview', label: 'Overview', Icon: LayoutDashboard },
-  { key: 'Transactions', label: 'Transactions', Icon: Activity },
-  { key: 'Accounts', label: 'Accounts', Icon: Wallet },
-  { key: 'Business', label: 'Business', Icon: BriefcaseBusiness },
-  { key: 'Planning', label: 'Planning', Icon: Car },
-  { key: 'Invoices', label: 'Invoices', Icon: Receipt },
-  { key: 'Settings', label: 'Settings', Icon: Settings },
+export const NAV_PAGES: { key: PageKey; labelKey: MessageKey; Icon: ComponentType<{ size?: number }> }[] = [
+  { key: 'Overview', labelKey: 'nav.overview', Icon: LayoutDashboard },
+  { key: 'Transactions', labelKey: 'nav.transactions', Icon: Activity },
+  { key: 'Accounts', labelKey: 'nav.accounts', Icon: Wallet },
+  { key: 'Business', labelKey: 'nav.business', Icon: BriefcaseBusiness },
+  { key: 'Planning', labelKey: 'nav.planning', Icon: Car },
+  { key: 'Invoices', labelKey: 'nav.invoices', Icon: Receipt },
+  { key: 'Settings', labelKey: 'nav.settings', Icon: Settings },
 ];
+
+/** Header <h1> title per page (Overview uses the greeting instead). */
+export const PAGE_TITLE_KEYS: Record<PageKey, MessageKey> = {
+  Overview: 'nav.overview',
+  Transactions: 'nav.transactions',
+  Accounts: 'nav.accounts',
+  Business: 'business.title',
+  Planning: 'planning.title',
+  Invoices: 'invoices.title',
+  Settings: 'settings.title',
+};
 
 /** Simple in-memory page registry — the prototype had no URLs, so none were invented for it. */
 export const PAGE_COMPONENTS: Record<PageKey, ComponentType<PageProps>> = {

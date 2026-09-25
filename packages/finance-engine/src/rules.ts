@@ -8,6 +8,28 @@ import type { Currency, Transaction, TransactionType } from './types.ts';
  */
 const NON_CASHFLOW_TYPES: TransactionType[] = ['transfer', 'currencyExchange', 'cardHold', 'reconciliation', 'pending'];
 
+const OPEN_STATUSES = new Set([
+  'open',
+  'pending',
+  'active',
+  'aktiv',
+  'aktive',
+  'unpaid',
+  'holle',
+  'hapur',
+  'ne pritje',
+  'e papaguar',
+]);
+
+const normalizeStatus = (status: string): string =>
+  status
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+
+export const isOpenStatus = (status: string): boolean => OPEN_STATUSES.has(normalizeStatus(status));
+
 export const isIncomeRecord = (t: Transaction): boolean => t.type === 'income';
 
 export const isSpendingRecord = (t: Transaction): boolean => t.type === 'expense';

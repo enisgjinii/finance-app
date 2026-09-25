@@ -46,13 +46,15 @@ Only after all of these match will an idempotent append/update path be added beh
 - Every new record (Phase 3) will carry a UUID, request/idempotency key, createdAt, updatedAt, source, and syncVersion.
 - Financial conflicts are reviewable; amounts are never silently overwritten.
 
-## Apps Script read model
+## Apps Script read model (deployed shape: single `Code.gs`)
 
-- `Code.gs` — router, bearer/token auth (Script Properties `API_TOKEN`), error envelope, 5-minute `CacheService` cache. Least-privilege scope: `spreadsheets.readonly`.
-- `SheetsRead.gs` — batched `getRange().getValues()` reads bounded by the actual populated range; header verification against `docs/sheet-map.md` before any row is mapped; hard 60k-row guard.
-- `Mappers.gs` — Albanian→canonical mapping (Tipi→type, PO/JO→bool, `1.234,56`→cents, currency detection). Unknown `Tipi` values fall back to the `Në shpenzime?` flag rather than polluting totals.
-- `Handlers.gs` — `getDashboard`, `getTransactions` (server-side filter/pagination + facets), `getAccounts`, `getPendingPayments`, `getDebts`, `getBudget` (label-search on Buxheti), `getCarGoal` (label-search on Objektivi Financiar 2026), `getAnalyticsSummary` (derived from the ledger, not the formula-heavy Analitika grid).
-- Formula-heavy sheets (Ballina, Analitika, Abonimet v2) and account import sheets (Paysera/TEB/OneFor/PayPal/Raiffeisen) are never read for computation and never written.
+- Router in `doGet/doPost` with token auth (`API_TOKEN` Script Property), JSON error envelopes, and a 60-second `CacheService` response cache keyed on action+params — identical requests within the window never touch the Sheet.
+- Ledger reads are batched `getValues`/`getDisplayValues` bounded by the real populated range (`findLastNonEmptyRow_`). The Dashboard parses only the **tail window** (last 5,000 rows — the ledger is append-chronological, so current/previous month and recents always live there); `getTransactions` parses the full ledger with FNV-1a legacy ids (no per-row crypto) and caches each page/params result.
+- Verified workbook coordinates: accounts start row 3, pending row 4, debts row 6; Budget/car-goal/analytics read fixed `Buxheti` cells; currency inferred from the display string (`$` → USD); `Tipi` values map through the real vocabulary (`rimburs→refund`, `rezervim→cardHold`, `hyrje→income`, `shpenzime/provizion→expense`, valutë → `currencyExchange`).
+- Formula-heavy sheets (Ballina, Analitika, Abonimet v2) and account import sheets are never read or written.
+- Phase-2 measured behavior: dashboard totals derive exactly from the Sheet (€2,469.20 live snapshot), EUR/USD buckets stay separate.
+
+**Redeploy requirement:** repo `google-apps-script/Code.gs` is the source of truth — every change needs "New version" in Deploy → Manage deployments.
 
 ## Security
 
@@ -72,7 +74,9 @@ apps/web/src/
   services/     financeApi.ts (transport selection by env)
 ```
 
-TanStack Query policy: dashboard staleTime 30s; lists 60s; transactions keys include page + every filter. Loading/error/empty states are specific (`lib/describeError.ts`), never generic “Something went wrong”.
+TanStack Query policy: dashboard staleTime 30s; lists 60s; transactions keys include page + every filter (with `keepPreviousData` so paging never flashes); error states are specific (`lib/describeError.ts`), carry a Retry action, and never say “Something went wrong”.
+
+Appearance & UX: full light/dark theming (`lib/theme.tsx`, `data-theme` on `<html>`, follows the OS until the user picks; stored in `finance-theme`), EN/SQ localization (`src/i18n`, compile-enforced key parity), a ⌘K/Ctrl+K command palette (navigation, quick-add, language and theme toggles) and a working mobile sidebar.
 
 ## Phase 3 candidates (not started)
 

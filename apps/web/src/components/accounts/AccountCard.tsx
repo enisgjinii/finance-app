@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { CreditCard, Landmark, Smartphone, Users, Wallet } from 'lucide-react';
 import { formatCents } from '@finance/engine';
 import type { Account } from '@finance/engine';
+import { useI18n } from '../../i18n';
 
 const ICONS = [
   [/mastercard|card/i, CreditCard],
@@ -16,6 +17,7 @@ function iconFor(account: Account) {
 }
 
 export function AccountCard({ account }: { account: Account }) {
+  const { t } = useI18n();
   const Icon = iconFor(account);
   const included = account.includeInTotal;
   return (
@@ -29,7 +31,7 @@ export function AccountCard({ account }: { account: Account }) {
       <strong>{account.name}</strong>
       <small>{account.type}</small>
       <h2>{formatCents(account.balanceCents, account.currency)}</h2>
-      <span className="muted">{included ? 'Included in total money' : 'Not included in total money'}</span>
+      <span className="muted">{included ? t('accounts.included') : t('accounts.notIncluded')}</span>
     </motion.div>
   );
 }

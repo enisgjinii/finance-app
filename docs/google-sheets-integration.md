@@ -35,17 +35,14 @@ The long part between `/d/` and `/edit` is your **SPREADSHEET_ID**.
 
 ## 3. Paste the generated Apps Script files
 
-For each file below: in the left sidebar click **+ → Script**, name it exactly as shown (without `.gs` is auto-appended), delete any template content, paste the file's contents from this repo, and save (Cmd+S).
+The backend is a **single self-contained file**:
 
-| File in repo | Paste as Apps Script file named |
-|---|---|
-| `google-apps-script/Config.gs` | `Config` |
-| `google-apps-script/Code.gs` | `Code` (replace the default Code.gs contents entirely) |
-| `google-apps-script/SheetsRead.gs` | `SheetsRead` |
-| `google-apps-script/Mappers.gs` | `Mappers` |
-| `google-apps-script/Handlers.gs` | `Handlers` |
+1. In the editor open the default `Code.gs`, delete any template content, paste the entire contents of `google-apps-script/Code.gs` from this repo, save (Cmd+S).
+2. Delete every other `.gs` file in the project (Config, Handlers, Mappers, SheetsRead if present) — they belong to an older draft and redeclaring functions like `legacyId_`/`isOpenStatus_` with different behavior breaks the API.
 
 Also set the manifest: sidebar → **Project Settings** → check **Show "appsscript.json" manifest file in editor** → a new `appsscript.json` file appears → replace its contents entirely with `google-apps-script/appsscript.json` from this repo → save.
+
+After every code change: **Deploy → Manage deployments → Edit → Version: New version → Deploy** (the `/exec` URL keeps serving the old version otherwise).
 
 ⚠️ Do not create any function named `doPut/doPatch` or paste write code — Phase 2 has none, and the granted OAuth scope is `spreadsheets.readonly` only.
 

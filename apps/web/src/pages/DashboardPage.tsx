@@ -10,46 +10,53 @@ import { TransactionRow } from '../components/common/TransactionRow';
 import { QueryError, QueryLoading } from '../components/common/QueryState';
 import { readSettings } from '../lib/settings';
 import { monthLabel } from '../lib/format';
+import { useI18n } from '../i18n';
+import type { MessageKey } from '../i18n/en';
 
-const SCOPES = ['all', 'personal', 'business'] as const;
+const SCOPES: { value: 'all' | 'personal' | 'business'; labelKey: MessageKey }[] = [
+  { value: 'all', labelKey: 'scope.all' },
+  { value: 'personal', labelKey: 'scope.personal' },
+  { value: 'business', labelKey: 'scope.business' },
+];
 
 export function DashboardPage({ scope, setScope, onNavigate }: PageProps) {
+  const { t, locale } = useI18n();
   const dashboard = useDashboard();
   const settings = readSettings();
 
-  if (dashboard.isPending) return <QueryLoading label="Reading your Google Sheet…" />;
+  if (dashboard.isPending) return <QueryLoading label={t('dashboard.readingSheet')} />;
   if (dashboard.isError) return <QueryError error={dashboard.error} />;
 
   const data = dashboard.data;
-  const recent = data.recentTransactions.filter((t) => scope === 'all' || t.scope === scope);
+  const recent = data.recentTransactions.filter((tx) => scope === 'all' || tx.scope === scope);
   const monthSpending = data.monthlySpending.EUR ?? 0;
-  const taxReserveCents = Math.round((monthSpending * settings.taxRatePercent) / 100);
+  const taxReserveCents = Math.round(((data.analytics.businessIncomeMonthEurCents ?? 0) * settings.taxRatePercent) / 100);
 
   return (
     <>
       <HeroSection data={data} />
       <div className="scope-tabs">
-        <span>View</span>
-        {SCOPES.map((s) => (
-          <button key={s} className={scope === s ? 'selected' : ''} onClick={() => setScope(s)}>
-            {s[0].toUpperCase() + s.slice(1)}
+        <span>{t('dashboard.view')}</span>
+        {SCOPES.map((option) => (
+          <button key={option.value} className={scope === option.value ? 'selected' : ''} onClick={() => setScope(option.value)}>
+            {t(option.labelKey)}
           </button>
         ))}
       </div>
       <section className="metric-grid">
-        <Metric label="Available money" value={formatCents(data.availableMoneyCents, 'EUR')} sub="After protected reserve" icon={<Wallet />} />
+        <Metric label={t('metric.availableMoney')} value={formatCents(data.availableMoneyCents, 'EUR')} sub={t('metric.afterReserve')} icon={<Wallet />} />
         <Metric
-          label="6m income average"
+          label={t('metric.avg6m')}
           value={formatCents(data.analytics.averageSixMonthIncomeCents, 'EUR')}
-          sub="Verified ledger average"
+          sub={t('metric.ledgerAverage')}
           icon={<ArrowDownLeft />}
           positive
         />
-        <Metric label="This month spending" value={formatCents(monthSpending, 'EUR')} sub="Transfers excluded" icon={<ArrowUpRight />} />
+        <Metric label={t('metric.thisMonth')} value={formatCents(monthSpending, 'EUR')} sub={t('metric.transfersExcluded')} icon={<ArrowUpRight />} />
         <Metric
-          label="Tax reserve"
+          label={t('metric.taxReserve')}
           value={formatCents(taxReserveCents, 'EUR')}
-          sub={`Estimate · ${settings.taxRatePercent}% of ${monthLabel(data.month)} spending`}
+          sub={t('metric.taxEstimate', { rate: settings.taxRatePercent, month: monthLabel(data.month, locale) })}
           icon={<Landmark />}
           accent
         />
@@ -61,20 +68,20 @@ export function DashboardPage({ scope, setScope, onNavigate }: PageProps) {
       <section className="panel transactions">
         <div className="panel-head">
           <div>
-            <span className="label">Latest activity</span>
-            <h2>Recent transactions</h2>
+            <span className="label">{t('latest.label')}</span>
+            <h2>{t('latest.recent')}</h2>
           </div>
           <button className="link" onClick={() => onNavigate('Transactions')}>
-            All transactions
+            {t('latest.all')}
           </button>
         </div>
         <div className="tx-list">
           {recent.length ? (
-            recent.map((t) => <TransactionRow t={t} key={t.id} />)
+            recent.map((tx) => <TransactionRow t={tx} key={tx.id} />)
           ) : (
             <div className="empty-state">
-              <h2>No recent activity in this scope</h2>
-              <p>Switch the view to “All” or add rows to Transaksionet.</p>
+              <h2>{t('latest.emptyTitle')}</h2>
+              <p>{t('latest.emptyBody')}</p>
             </div>
           )}
         </div>

@@ -1,38 +1,58 @@
-import { Command, Menu, Plus, Search } from 'lucide-react';
+import { Command, Menu, Moon, Plus, Search, Sun } from 'lucide-react';
+import { PAGE_TITLE_KEYS, type PageKey } from '../../app/router';
 import { todayLine } from '../../lib/format';
+import { useI18n } from '../../i18n';
+import { useTheme } from '../../lib/theme';
 
 export function Header({
   page,
   query,
   onQueryChange,
   onAdd,
+  onOpenPalette,
+  onToggleNav,
 }: {
-  page: string;
+  page: PageKey;
   query: string;
   onQueryChange: (value: string) => void;
   onAdd: () => void;
+  onOpenPalette: () => void;
+  onToggleNav: () => void;
 }) {
+  const { t, locale, setLocale } = useI18n();
+  const { theme, toggleTheme } = useTheme();
   return (
     <header>
-      <button className="mobile-menu">
+      <button className="mobile-menu" onClick={onToggleNav} aria-label={t('header.navAria')}>
         <Menu />
       </button>
       <div>
-        <p className="eyebrow">{todayLine()}</p>
-        <h1>{page === 'Overview' ? 'Good morning, Enis.' : page}</h1>
+        <p className="eyebrow">{todayLine(locale)}</p>
+        <h1>{page === 'Overview' ? t('header.greeting') : t(PAGE_TITLE_KEYS[page])}</h1>
       </div>
       <div className="header-actions">
         <div className="search">
           <Search size={16} />
-          <input aria-label="Global search" value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder="Search" />
+          <input aria-label={t('header.searchAria')} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder={t('header.search')} />
           <kbd>⌘ K</kbd>
         </div>
-        <button className="icon-btn" title="Command menu">
+        <button
+          className="icon-btn lang-toggle"
+          title={t('header.langAria')}
+          aria-label={t('header.langAria')}
+          onClick={() => setLocale(locale === 'en' ? 'sq' : 'en')}
+        >
+          {locale === 'en' ? 'SQ' : 'EN'}
+        </button>
+        <button className="icon-btn" title={t('header.themeAria')} aria-label={t('header.themeAria')} onClick={toggleTheme}>
+          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+        </button>
+        <button className="icon-btn" title={t('header.commandMenu')} onClick={onOpenPalette}>
           <Command size={17} />
         </button>
         <button className="primary" onClick={onAdd}>
           <Plus size={17} />
-          <span>Add transaction</span>
+          <span>{t('actions.addTransaction')}</span>
         </button>
       </div>
     </header>

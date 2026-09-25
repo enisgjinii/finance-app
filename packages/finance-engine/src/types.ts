@@ -89,6 +89,8 @@ export type AnalyticsSummary = {
   incomeYtdCents: number;
   freelanceContractingYtdCents: number;
   averageSixMonthIncomeCents: number;
+  /** Present when the deployment computes it; optional so older /exec versions stay valid. */
+  businessIncomeMonthEurCents?: number;
   monthLabel: string;
 };
 

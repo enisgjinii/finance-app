@@ -1,26 +1,28 @@
 import { FileText, Plus } from 'lucide-react';
 import type { PageProps } from '../app/router';
+import { useI18n } from '../i18n';
 
 export function InvoicesPage({ onAdd }: PageProps) {
+  const { t } = useI18n();
   return (
     <section className="page">
       <div className="page-title">
         <div>
-          <span className="label">Business documents</span>
-          <h2>Invoices</h2>
+          <span className="label">{t('invoices.eyebrow')}</span>
+          <h2>{t('invoices.title')}</h2>
         </div>
         <button className="primary" onClick={onAdd}>
           <Plus size={17} />
-          Create invoice
+          {t('invoices.create')}
         </button>
       </div>
       <div className="empty-state">
         <FileText size={28} />
-        <h2>Invoice workspace ready</h2>
-        <p>Create professional EUR or USD invoices for your clients. Payment status will link back to transactions.</p>
+        <h2>{t('invoices.ready')}</h2>
+        <p>{t('invoices.body')}</p>
         <button className="primary" onClick={onAdd}>
           <Plus size={16} />
-          Create first invoice
+          {t('invoices.first')}
         </button>
       </div>
     </section>

@@ -17,7 +17,7 @@ export type {
 } from './types.ts';
 
 export { toCents, fromCents, sumCents, formatCents, formatMoney } from './money.ts';
-export { isIncomeRecord, isSpendingRecord, isRefundRecord, isCashflowRecord, monthOf, byCurrency } from './rules.ts';
+export { isIncomeRecord, isSpendingRecord, isRefundRecord, isCashflowRecord, isOpenStatus, monthOf, byCurrency } from './rules.ts';
 export {
   calculateTotalBalance,
   calculateMonthlyIncome,

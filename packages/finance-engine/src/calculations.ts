@@ -1,5 +1,5 @@
 import { sumCents, toCents } from './money.ts';
-import { byCurrency, isRefundRecord, isSpendingRecord, isIncomeRecord, monthOf } from './rules.ts';
+import { byCurrency, isOpenStatus, isRefundRecord, isSpendingRecord, isIncomeRecord, monthOf } from './rules.ts';
 import type { Account, Currency, Debt, PendingPayment, Transaction } from './types.ts';
 
 /** All calculations return INTEGER CENTS. Never accumulate floats for money. */
@@ -34,7 +34,7 @@ export const calculateMonthlySpending = (transactions: Transaction[], month: str
 export const calculatePendingByCurrency = (pending: PendingPayment[]): Partial<Record<Currency, number>> => {
   const out: Partial<Record<Currency, number>> = {};
   for (const p of pending) {
-    if (!isOpen(p.status)) continue;
+    if (!isOpenStatus(p.status)) continue;
     out[p.currency] = (out[p.currency] ?? 0) + p.amountCents;
   }
   return out;
@@ -42,7 +42,7 @@ export const calculatePendingByCurrency = (pending: PendingPayment[]): Partial<R
 
 /** Remaining balance of active debts (EUR ledger). */
 export const calculateDebtTotal = (debts: Debt[]): number =>
-  sumCents(debts.filter((d) => isOpen(d.status)).map((d) => d.remainingAmountCents));
+  sumCents(debts.filter((d) => isOpenStatus(d.status)).map((d) => d.remainingAmountCents));
 
 /** income - spending for a month, per currency, in cents. */
 export const calculateNetCashflow = (

@@ -1,18 +1,23 @@
-import { Car, CreditCard, SlidersHorizontal } from 'lucide-react';
-import { calculateDebtTotal, calculateGoalProgress, formatCents, sumCents } from '@finance/engine';
+import { Car, CreditCard, Plus, SlidersHorizontal } from 'lucide-react';
+import { calculateDebtTotal, calculateGoalProgress, formatCents, isOpenStatus, sumCents } from '@finance/engine';
 import type { PageProps } from '../app/router';
 import { useBudget, useCarGoal, useDebts } from '../hooks/queries';
 import { InfoCard } from '../components/common/InfoCard';
 import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { monthLabel } from '../lib/format';
+import { useI18n } from '../i18n';
 
-export function PlanningPage({ notify }: PageProps) {
+const OPEN = ['open', 'pending', 'active', 'unpaid', 'hollë', 'hapur'];
+
+export function PlanningPage({ notify, onAdd }: PageProps) {
+  const { t, locale } = useI18n();
   const carGoal = useCarGoal();
   const debts = useDebts();
   const budget = useBudget();
 
   const progress = carGoal.data ? calculateGoalProgress(carGoal.data.currentCents, carGoal.data.targetCents) : undefined;
   const debtTotal = debts.data ? calculateDebtTotal(debts.data) : 0;
-  const activeDebts = debts.data ? debts.data.filter((d) => ['open', 'pending', 'active', 'unpaid', 'hollë', 'hapur'].includes(d.status.toLowerCase())) : [];
+  const activeDebts = debts.data ? debts.data.filter((d) => isOpenStatus(d.status)) : [];
   const limitTotal = budget.data ? sumCents(budget.data.categories.map((c) => c.limitCents)) : 0;
   const spentTotal = budget.data ? sumCents(budget.data.categories.map((c) => c.spentCents)) : 0;
 
@@ -20,45 +25,52 @@ export function PlanningPage({ notify }: PageProps) {
     <section className="page">
       <div className="page-title">
         <div>
-          <span className="label">Plan with intent</span>
-          <h2>Planning</h2>
+          <span className="label">{t('planning.eyebrow')}</span>
+          <h2>{t('planning.title')}</h2>
         </div>
+        <button className="primary" onClick={onAdd}>
+          <Plus size={17} />
+          {t('planning.addBudget')}
+        </button>
       </div>
       <div className="business-grid">
         {carGoal.isError ? (
           <QueryError error={carGoal.error} />
         ) : !carGoal.data || !progress ? (
-          <InfoCard label="Car fund" value="—" detail="Loading goal from the Sheet" icon={<Car />} />
+          <InfoCard label={t('planning.carFund')} value="—" detail={t('planning.goalLoading')} icon={<Car />} />
         ) : (
           <InfoCard
-            label="Car fund"
+            label={t('planning.carFund')}
             value={`${formatCents(carGoal.data.currentCents, 'EUR')} / ${formatCents(carGoal.data.targetCents, 'EUR')}`}
-            detail={`${progress.percent.toFixed(1)}% complete · ${formatCents(carGoal.data.minimumMonthlyCents, 'EUR')} minimum/month`}
+            detail={t('planning.goalDetail', {
+              percent: progress.percent.toFixed(1),
+              minimum: formatCents(carGoal.data.minimumMonthlyCents, 'EUR'),
+            })}
             icon={<Car />}
           />
         )}
         <InfoCard
-          label="Active debt"
+          label={t('planning.activeDebt')}
           value={formatCents(debtTotal, 'EUR')}
-          detail={`${activeDebts.length} active obligations`}
+          detail={t('planning.debtDetail', { count: activeDebts.length })}
           icon={<CreditCard />}
         />
         <InfoCard
-          label="Monthly budget"
-          value={`${formatCents(limitTotal, 'EUR')} total limits`}
-          detail={`Current month: ${formatCents(spentTotal, 'EUR')}`}
+          label={t('planning.monthlyBudget')}
+          value={t('planning.budgetLimits', { value: formatCents(limitTotal, 'EUR') })}
+          detail={t('planning.budgetSpent', { value: formatCents(spentTotal, 'EUR') })}
           icon={<SlidersHorizontal />}
         />
       </div>
       <div className="panel">
         <div className="panel-head">
           <div>
-            <span className="label">Budget health</span>
-            <h2>{budget.data ? `${budget.data.month} categories` : 'Categories'}</h2>
+            <span className="label">{t('planning.health')}</span>
+            <h2>{budget.data ? t('planning.categoriesTitle', { month: monthLabel(budget.data.month, locale) }) : t('planning.categoriesFallback')}</h2>
           </div>
         </div>
         {budget.isPending ? (
-          <QueryLoading label="Reading Buxheti…" />
+          <QueryLoading label={t('planning.loadingBudget')} />
         ) : budget.isError ? (
           <QueryError error={budget.error} />
         ) : budget.data.categories.length ? (
@@ -68,21 +80,19 @@ export function PlanningPage({ notify }: PageProps) {
               <div className="budget-row" key={c.name}>
                 <div>
                   <strong>{c.name}</strong>
-                  <small>
-                    {formatCents(c.spentCents, 'EUR')} spent of {formatCents(c.limitCents, 'EUR')}
-                  </small>
+                  <small>{t('planning.spentOf', { spent: formatCents(c.spentCents, 'EUR'), limit: formatCents(c.limitCents, 'EUR') })}</small>
                 </div>
                 <div className="budget-bar">
                   <i style={{ width: `${pct}%` }} />
                 </div>
-                <span className="status">{c.spentCents > c.limitCents ? 'Exceeded' : 'Review'}</span>
+                <span className="status">{c.spentCents > c.limitCents ? t('planning.exceeded') : t('planning.review')}</span>
               </div>
             );
           })
         ) : (
           <div className="empty-state">
-            <h2>No budget categories detected</h2>
-            <p>Check the label keywords in google-apps-script/Config.gs against your Buxheti sheet.</p>
+            <h2>{t('planning.budgetEmptyTitle')}</h2>
+            <p>{t('planning.budgetEmptyBody')}</p>
           </div>
         )}
       </div>
@@ -90,11 +100,11 @@ export function PlanningPage({ notify }: PageProps) {
         <div className="panel" style={{ marginTop: 12 }}>
           <div className="panel-head">
             <div>
-              <span className="label">Obligations</span>
-              <h2>Debts · Borxhet</h2>
+              <span className="label">{t('planning.obligations')}</span>
+              <h2>{t('planning.debtsTitle')}</h2>
             </div>
-            <button className="quiet" onClick={() => notify('Debt edits arrive with the write phase')}>
-              Manage
+            <button className="quiet" onClick={() => notify(t('planning.manageToast'))}>
+              {t('planning.manage')}
             </button>
           </div>
           {activeDebts.map((d) => (
@@ -102,8 +112,12 @@ export function PlanningPage({ notify }: PageProps) {
               <div>
                 <strong>{d.creditor}</strong>
                 <small>
-                  {formatCents(d.remainingAmountCents, 'EUR')} left of {formatCents(d.originalAmountCents, 'EUR')} · min{' '}
-                  {formatCents(d.minimumPaymentCents, 'EUR')}/mo{d.dueDate ? ` · due ${d.dueDate}` : ''}
+                  {t('planning.debtRow', {
+                    remaining: formatCents(d.remainingAmountCents, 'EUR'),
+                    original: formatCents(d.originalAmountCents, 'EUR'),
+                    minimum: formatCents(d.minimumPaymentCents, 'EUR'),
+                    due: d.dueDate ? t('planning.debtDue', { date: d.dueDate }) : '',
+                  })}
                 </small>
               </div>
               <div className="budget-bar">

@@ -2,8 +2,22 @@ import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import type { Scope, Transaction, TransactionType } from '@finance/engine';
+import { useI18n } from '../../i18n';
+import type { MessageKey } from '../../i18n/en';
 
 export type TransactionDraft = Omit<Transaction, 'id' | 'verified'>;
+
+const TYPES: { value: TransactionType; labelKey: MessageKey }[] = [
+  { value: 'expense', labelKey: 'modal.expense' },
+  { value: 'income', labelKey: 'modal.income' },
+  { value: 'transfer', labelKey: 'modal.transfer' },
+];
+
+const SCOPES: { value: Scope; labelKey: MessageKey }[] = [
+  { value: 'personal', labelKey: 'modal.personal' },
+  { value: 'business', labelKey: 'modal.business' },
+  { value: 'mixed', labelKey: 'modal.mixed' },
+];
 
 /**
  * Quick-add modal — same markup as the prototype. Saving is only possible in
@@ -16,17 +30,22 @@ export function AddTransactionModal({
   onClose,
   onSave,
   onBlockedSave,
+  initialType = 'expense',
+  initialScope = 'personal',
 }: {
   accounts: string[];
   readOnlyMode: boolean;
   onClose: () => void;
   onSave: (draft: TransactionDraft) => void;
   onBlockedSave: () => void;
+  initialType?: TransactionType;
+  initialScope?: Scope;
 }) {
-  const [type, setType] = useState<TransactionType>('expense');
+  const { t } = useI18n();
+  const [type, setType] = useState<TransactionType>(initialType);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
-  const [scope, setScope] = useState<Scope>('personal');
+  const [scope, setScope] = useState<Scope>(initialScope);
   const [account, setAccount] = useState(accounts[0] ?? 'Cash');
 
   const submit = (e: FormEvent) => {
@@ -61,40 +80,42 @@ export function AddTransactionModal({
         >
           <div className="modal-head">
             <div>
-              <span className="label">Quick add</span>
-              <h2>Add transaction</h2>
+              <span className="label">{t('modal.quickAdd')}</span>
+              <h2>{t('modal.title')}</h2>
             </div>
             <button type="button" className="icon-btn" onClick={onClose}>
               <X size={18} />
             </button>
           </div>
           <div className="type-switch">
-            {(['expense', 'income', 'transfer'] as TransactionType[]).map((t) => (
-              <button type="button" className={type === t ? 'selected' : ''} onClick={() => setType(t)} key={t}>
-                {t[0].toUpperCase() + t.slice(1)}
+            {TYPES.map((option) => (
+              <button type="button" className={type === option.value ? 'selected' : ''} onClick={() => setType(option.value)} key={option.value}>
+                {t(option.labelKey)}
               </button>
             ))}
           </div>
           <label>
-            Amount
+            {t('modal.amount')}
             <input className="amount-input" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus />
             <span className="currency">EUR</span>
           </label>
           <label>
-            Description
-            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Lunch at Soma" />
+            {t('modal.description')}
+            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('modal.descPlaceholder')} />
           </label>
           <div className="form-row">
             <label>
-              Scope
+              {t('modal.scope')}
               <select value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-                <option value="personal">Personal</option>
-                <option value="business">Business</option>
-                <option value="mixed">Mixed</option>
+                {SCOPES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {t(option.labelKey)}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
-              Account
+              {t('modal.account')}
               <select value={account} onChange={(e) => setAccount(e.target.value)}>
                 {(accounts.length ? accounts : ['Cash']).map((name) => (
                   <option key={name}>{name}</option>
@@ -103,12 +124,12 @@ export function AddTransactionModal({
             </label>
           </div>
           <label>
-            Note <span className="optional">Optional</span>
-            <textarea placeholder="Add context for future you…" />
+            {t('modal.note')} <span className="optional">{t('modal.optional')}</span>
+            <textarea placeholder={t('modal.notePlaceholder')} />
           </label>
-          {readOnlyMode && <p className="muted">The Google Sheet deployment is read-only in this phase — saving stays disabled until totals are verified.</p>}
+          {readOnlyMode && <p className="muted">{t('modal.readonlyNotice')}</p>}
           <button className="primary save" type="submit">
-            {readOnlyMode ? 'Saves disabled (read-only phase)' : 'Save transaction'}
+            {readOnlyMode ? t('modal.savesDisabled') : t('modal.save')}
           </button>
         </motion.form>
       </motion.div>

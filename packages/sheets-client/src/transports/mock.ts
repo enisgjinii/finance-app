@@ -49,6 +49,7 @@ export function createMockTransport(): Transport {
               incomeYtdCents: toCents(14569.44),
               freelanceContractingYtdCents: toCents(14069.44),
               averageSixMonthIncomeCents: toCents(1740.98),
+              businessIncomeMonthEurCents: toCents(750),
               monthLabel: 'September 2026',
             },
           });
@@ -101,6 +102,7 @@ export function createMockTransport(): Transport {
             incomeYtdCents: toCents(14569.44),
             freelanceContractingYtdCents: toCents(14069.44),
             averageSixMonthIncomeCents: toCents(1740.98),
+            businessIncomeMonthEurCents: toCents(750),
             monthLabel: 'September 2026',
           });
         default:

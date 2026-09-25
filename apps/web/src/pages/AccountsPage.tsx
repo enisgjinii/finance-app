@@ -3,24 +3,26 @@ import type { PageProps } from '../app/router';
 import { useAccounts } from '../hooks/queries';
 import { AccountCard } from '../components/accounts/AccountCard';
 import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { useI18n } from '../i18n';
 
 export function AccountsPage({ onAdd }: PageProps) {
+  const { t } = useI18n();
   const accounts = useAccounts();
 
   return (
     <section className="page">
       <div className="page-title">
         <div>
-          <span className="label">Money locations</span>
-          <h2>Accounts</h2>
+          <span className="label">{t('accounts.eyebrow')}</span>
+          <h2>{t('nav.accounts')}</h2>
         </div>
         <button className="primary" onClick={onAdd}>
           <Plus size={17} />
-          Add account
+          {t('accounts.add')}
         </button>
       </div>
       {accounts.isPending ? (
-        <QueryLoading label="Reading Llogaritë v2…" />
+        <QueryLoading label={t('accounts.loading')} />
       ) : accounts.isError ? (
         <QueryError error={accounts.error} />
       ) : accounts.data.length ? (
@@ -31,8 +33,8 @@ export function AccountsPage({ onAdd }: PageProps) {
         </div>
       ) : (
         <div className="empty-state">
-          <h2>No accounts returned</h2>
-          <p>“Llogaritë v2” has no populated rows yet.</p>
+          <h2>{t('accounts.emptyTitle')}</h2>
+          <p>{t('accounts.emptyBody')}</p>
         </div>
       )}
     </section>

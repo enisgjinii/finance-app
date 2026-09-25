@@ -1,31 +1,35 @@
-import { BriefcaseBusiness, Clock3, Landmark } from 'lucide-react';
-import { formatCents, sumCents } from '@finance/engine';
+import { BriefcaseBusiness, Clock3, Landmark, Plus } from 'lucide-react';
+import { formatCents, isOpenStatus, sumCents } from '@finance/engine';
 import type { PageProps } from '../app/router';
 import { useDashboard, usePending } from '../hooks/queries';
 import { InfoCard } from '../components/common/InfoCard';
 import { TransactionRow } from '../components/common/TransactionRow';
 import { QueryError, QueryLoading } from '../components/common/QueryState';
 import { readSettings } from '../lib/settings';
+import { useI18n } from '../i18n';
+
+const OPEN = ['open', 'pending', 'active', 'unpaid', 'hollë', 'hapur'];
 
 /**
  * Business overview. All money values derive from the Sheet; the "estimated
  * obligations" card is the only estimate and is built from Settings × data.
  */
-export function BusinessPage({ query }: PageProps) {
+export function BusinessPage({ query, onAdd }: PageProps) {
+  const { t } = useI18n();
   const dashboard = useDashboard();
   const pending = usePending();
   const settings = readSettings();
 
-  if (dashboard.isPending) return <QueryLoading label="Loading business overview…" />;
+  if (dashboard.isPending) return <QueryLoading label={t('business.loading')} />;
   if (dashboard.isError) return <QueryError error={dashboard.error} />;
 
   const data = dashboard.data;
   const monthsElapsed = Number(data.month.slice(5)) || 1;
   const obligationsCents =
-    Math.round(((data.analytics.freelanceContractingYtdCents * (settings.taxRatePercent + settings.pensionRatePercent)) / 100)) +
+    Math.round(data.analytics.freelanceContractingYtdCents * ((settings.taxRatePercent + settings.pensionRatePercent) / 100)) +
     settings.accountantMonthlyCents * monthsElapsed;
 
-  const openPending = (pending.data ?? []).filter((p) => ['open', 'pending', 'active', 'unpaid', 'hollë', 'hapur'].includes(p.status.toLowerCase()));
+  const openPending = (pending.data ?? []).filter((p) => isOpenStatus(p.status));
   const eurTotal = sumCents(openPending.filter((p) => p.currency === 'EUR').map((p) => p.amountCents));
   const usdTotal = sumCents(openPending.filter((p) => p.currency === 'USD').map((p) => p.amountCents));
 
@@ -36,40 +40,44 @@ export function BusinessPage({ query }: PageProps) {
     <section className="page">
       <div className="page-title">
         <div>
-          <span className="label">Enis Gjini B.I.</span>
-          <h2>Business overview</h2>
+          <span className="label">{t('business.eyebrow')}</span>
+          <h2>{t('business.title')}</h2>
         </div>
+        <button className="primary" onClick={onAdd}>
+          <Plus size={17} />
+          {t('business.addPayment')}
+        </button>
       </div>
       <div className="business-grid">
         <InfoCard
-          label="Revenue this year"
+          label={t('business.revenue')}
           value={formatCents(data.analytics.freelanceContractingYtdCents, 'EUR')}
-          detail="Freelance + contracting · 2026 YTD"
+          detail={t('business.revenueDetail', { year: data.month.slice(0, 4) })}
           icon={<BriefcaseBusiness />}
         />
         <InfoCard
-          label="Pending client money"
+          label={t('business.pendingMoney')}
           value={`${formatCents(eurTotal, 'EUR')} + ${formatCents(usdTotal, 'USD')}`}
-          detail={`${openPending.length} open payments`}
+          detail={t('business.pendingDetail', { count: openPending.length })}
           icon={<Clock3 />}
         />
         <InfoCard
-          label="Estimated obligations"
+          label={t('business.obligations')}
           value={formatCents(obligationsCents, 'EUR')}
-          detail="Tax + pension + accountant (from Settings)"
+          detail={t('business.obligationsDetail')}
           icon={<Landmark />}
         />
       </div>
       <div className="panel">
         <div className="panel-head">
           <div>
-            <span className="label">Client money</span>
-            <h2>Pending payments</h2>
+            <span className="label">{t('business.clientMoney')}</span>
+            <h2>{t('pending.title')}</h2>
           </div>
         </div>
         <div className="tx-list">
           {pending.isPending ? (
-            <QueryLoading label="Loading Në pritje…" />
+            <QueryLoading label={t('business.loadingPending')} />
           ) : pending.isError ? (
             <QueryError error={pending.error} />
           ) : visiblePending.length ? (
@@ -79,7 +87,7 @@ export function BusinessPage({ query }: PageProps) {
                   id: p.id,
                   date: p.addedAt,
                   account: p.client,
-                  description: `${p.client} · ${p.note ?? 'awaiting payment'}`,
+                  description: `${p.client} · ${p.note ?? t('business.awaitingPayment')}`,
                   amount: p.amountCents / 100,
                   currency: p.currency,
                   type: 'pending',
@@ -92,8 +100,8 @@ export function BusinessPage({ query }: PageProps) {
             ))
           ) : (
             <div className="empty-state">
-              <h2>Nothing pending</h2>
-              <p>No open rows in “Në pritje” match the current search.</p>
+              <h2>{t('business.emptyTitle')}</h2>
+              <p>{t('business.emptyBody')}</p>
             </div>
           )}
         </div>

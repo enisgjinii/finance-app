@@ -61,11 +61,26 @@ function unwrap<T>(envelope: unknown, envelopeSchema: { parse: (e: unknown) => u
     throw new FinanceApiError('invalid_response', `The ${action} response did not match the expected contract.`);
   }
   if (!parsed.ok) {
-    const err = parsed.error;
-    const code = err?.code === 'unauthorized' ? 'unauthorized' : err?.code === 'sheet_mismatch' ? 'sheet_mismatch' : 'unknown';
-    throw new FinanceApiError(code, err?.message ?? `The ${action} request failed.`);
+    throw new FinanceApiError(mapServerCode(parsed.error?.code), parsed.error?.message ?? `The ${action} request failed.`);
   }
   return parsed.data as T;
+}
+
+/** Server error codes (Code.gs apiError_) → client FinanceApiError codes. */
+function mapServerCode(code: string | undefined): FinanceApiError['code'] {
+  switch (code) {
+    case 'unauthorized':
+      return 'unauthorized';
+    case 'sheet_mismatch':
+      return 'sheet_mismatch';
+    case 'server_not_configured':
+      return 'config_missing';
+    case 'invalid_request':
+    case 'invalid_action':
+      return 'invalid_response';
+    default:
+      return 'unknown';
+  }
 }
 
 export type FinanceApi = ReturnType<typeof createFinanceApi>;

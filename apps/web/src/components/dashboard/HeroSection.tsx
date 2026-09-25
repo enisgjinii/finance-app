@@ -1,49 +1,34 @@
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { formatCents } from '@finance/engine';
 import type { DashboardPayload } from '@finance/engine';
-import { monthLabel } from '../../lib/format';
+import { monthYearShort } from '../../lib/format';
+import { useI18n } from '../../i18n';
 
 /** Hero totals are computed from the Sheet by the Apps Script aggregation. */
 export function HeroSection({ data }: { data: DashboardPayload }) {
+  const { t, locale } = useI18n();
   const eurTotal = data.totalBalance.EUR ?? 0;
-  const spending = data.monthlySpending.EUR ?? 0;
-  const previous = data.previousMonthSpending.EUR ?? 0;
-  const hasDelta = previous > 0 && spending > 0;
-  const deltaPct = hasDelta ? ((spending - previous) / previous) * 100 : 0;
-
   const fund = data.carFund;
   const progress = fund.targetCents > 0 ? Math.min(100, (fund.currentCents / fund.targetCents) * 100) : 0;
   const monthsLeft =
     fund.minimumMonthlyCents > 0 && fund.targetCents > fund.currentCents ? Math.ceil((fund.targetCents - fund.currentCents) / fund.minimumMonthlyCents) : 0;
-  const projected = monthsLeft
-    ? new Date(new Date(`${data.asOf}T00:00:00`).getTime() + monthsLeft * 30.44 * 86400000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
-    : undefined;
+  const projected = monthsLeft ? monthYearShort(new Date(new Date(`${data.asOf}T00:00:00`).getTime() + monthsLeft * 30.44 * 86400000), locale) : undefined;
 
   return (
     <>
       <section className="hero">
         <div>
-          <span className="label">Total money · EUR</span>
+          <span className="label">{t('hero.totalMoney')}</span>
           <div className="total">{formatCents(eurTotal, 'EUR')}</div>
-          {hasDelta && (
-            <div className="delta">
-              {deltaPct >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownLeft size={15} />}{' '}
-              {Math.abs(deltaPct).toFixed(1)}%{' '}
-              <span>vs. {monthLabel(data.month)} spending</span>
-            </div>
-          )}
         </div>
         <div className="hero-side">
-          <span>Car fund</span>
+          <span>{t('hero.carFund')}</span>
           <strong>
             {formatCents(fund.currentCents, 'EUR')} <small>/ {formatCents(fund.targetCents, 'EUR')}</small>
           </strong>
           <div className="progress">
             <i style={{ width: `${progress.toFixed(1)}%` }} />
           </div>
-          <span className="muted">
-            {progress.toFixed(1)}%{projected ? ` · projected ${projected}` : ''}
-          </span>
+          <span className="muted">{progress.toFixed(1)}%{projected ? ` · ${t('hero.projected', { date: projected })}` : ''}</span>
         </div>
       </section>
     </>

@@ -94,6 +94,7 @@ export const AnalyticsSummarySchema = z.object({
   incomeYtdCents: z.number().int(),
   freelanceContractingYtdCents: z.number().int(),
   averageSixMonthIncomeCents: z.number().int(),
+  businessIncomeMonthEurCents: z.number().int().optional(),
   monthLabel: z.string(),
 });
 

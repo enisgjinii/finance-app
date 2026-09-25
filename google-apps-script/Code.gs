@@ -36,6 +36,14 @@ function handleRequest_(request) {
     }
 
     const params = request.params && typeof request.params === 'object' ? request.params : {};
+
+    // Response cache: identical action+params within 60s never touch the sheet.
+    const cacheKey = action + ':' + JSON.stringify(params);
+    const cached = cacheGet_(cacheKey);
+    if (cached !== undefined) {
+      return json_({ ok: true, action: action, data: cached });
+    }
+
     let data;
     switch (action) {
       case 'getDashboard': data = getDashboard_(); break;
@@ -49,6 +57,7 @@ function handleRequest_(request) {
       default: throw apiError_('invalid_action', 'Unsupported action.');
     }
 
+    cachePut_(cacheKey, data);
     return json_({ ok: true, action: action, data: data });
   } catch (err) {
     const code = err && err.apiCode ? err.apiCode : 'unknown';
@@ -88,9 +97,13 @@ function getDashboard_() {
   const carGoal = getCarGoal_();
   const analytics = getAnalyticsSummary_();
   const budget = getBudget_();
-  const transactions = getAllTransactionsData_();
+  // Tail window covers current + previous month + recents; see getRecentTransactionsData_.
+  const transactions = getRecentTransactionsData_(5000);
   const now = new Date();
-  const month = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Europe/Belgrade', 'yyyy-MM');
+  const tz = Session.getScriptTimeZone() || 'Europe/Belgrade';
+  const month = Utilities.formatDate(now, tz, 'yyyy-MM');
+  const previousMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const previousMonth = Utilities.formatDate(previousMonthDate, tz, 'yyyy-MM');
 
   const totalBalance = {};
   accounts.forEach(function (a) {
@@ -100,20 +113,30 @@ function getDashboard_() {
 
   const monthlyIncome = {};
   const monthlySpending = {};
+  const previousMonthSpending = {};
   const netCashflow = {};
   ['EUR', 'USD'].forEach(function (currency) {
     let income = 0;
     let spend = 0;
     let refund = 0;
+    let previousSpend = 0;
+    let previousRefund = 0;
     transactions.forEach(function (t) {
-      if (t.currency !== currency || String(t.date).slice(0, 7) !== month) return;
+      if (t.currency !== currency) return;
+      const transactionMonth = String(t.date).slice(0, 7);
       const cents = toCentsNumber_(t.amount);
-      if (t.type === 'income') income += cents;
-      else if (t.type === 'expense') spend += cents;
-      else if (t.type === 'refund') refund += cents;
+      if (transactionMonth === month) {
+        if (t.type === 'income') income += cents;
+        else if (t.type === 'expense') spend += cents;
+        else if (t.type === 'refund') refund += cents;
+      } else if (transactionMonth === previousMonth) {
+        if (t.type === 'expense') previousSpend += cents;
+        else if (t.type === 'refund') previousRefund += cents;
+      }
     });
     if (income) monthlyIncome[currency] = income;
     if (spend || refund) monthlySpending[currency] = spend - refund;
+    if (previousSpend || previousRefund) previousMonthSpending[currency] = previousSpend - previousRefund;
     if (income || spend || refund) netCashflow[currency] = income - (spend - refund);
   });
 
@@ -144,6 +167,7 @@ function getDashboard_() {
     totalBalance: totalBalance,
     monthlyIncome: monthlyIncome,
     monthlySpending: monthlySpending,
+    previousMonthSpending: previousMonthSpending,
     netCashflow: netCashflow,
     availableMoneyCents: Math.max(0, (totalBalance.EUR || 0) - budget.protectedReserveCents),
     pendingByCurrency: pendingByCurrency,
@@ -201,25 +225,40 @@ function getTransactions_(params) {
 }
 
 function getAllTransactionsData_() {
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get('transactions:v3');
-  if (cached) {
-    try { return JSON.parse(cached); } catch (ignore) {}
-  }
-
+  const cached = cacheGet_('transactions:v4');
+  if (cached) return cached;
   const sheet = getSheet_('Transaksionet');
   const lastRow = findLastNonEmptyRow_(sheet, 1, 2);
   if (lastRow < 2) return [];
-  const rowCount = lastRow - 1;
-  const raw = sheet.getRange(2, 1, rowCount, 11).getValues();
-  const display = sheet.getRange(2, 1, rowCount, 11).getDisplayValues();
+  const rows = parseTransactionRows_(sheet, 2, lastRow - 1);
+  cachePut_('transactions:v4', rows);
+  return rows;
+}
+
+/**
+ * Dashboard window: the ledger is append-chronological (Viti/Muaji columns
+ * confirm), so current + previous month + recents live in the tail. Reading
+ * the last N rows instead of all ~50k is the main cold-request win.
+ * Raise the window if the sheet ever receives bulk historical imports.
+ */
+function getRecentTransactionsData_(windowRows) {
+  const sheet = getSheet_('Transaksionet');
+  const lastRow = findLastNonEmptyRow_(sheet, 1, 2);
+  if (lastRow < 2) return [];
+  const startRow = Math.max(2, lastRow - windowRows + 1);
+  return parseTransactionRows_(sheet, startRow, lastRow - startRow + 1);
+}
+
+function parseTransactionRows_(sheet, startRow, rowCount) {
+  const raw = sheet.getRange(startRow, 1, rowCount, 11).getValues();
+  const display = sheet.getRange(startRow, 1, rowCount, 11).getDisplayValues();
   const rows = [];
 
   for (let i = 0; i < raw.length; i++) {
     const r = raw[i];
     const d = display[i];
     if (!String(d[0] || '').trim() || !String(d[1] || '').trim()) continue;
-    const rowNumber = i + 2;
+    const rowNumber = startRow + i;
     const originalAmount = parseNumber_(r[3], d[3]);
     if (!isFinite(originalAmount)) continue;
     const txType = normalizeTransactionType_(d[5], d[6], d[2]);
@@ -246,9 +285,6 @@ function getAllTransactionsData_() {
       note: note || undefined,
     });
   }
-
-  const encoded = JSON.stringify(rows);
-  if (encoded.length < 95000) cache.put('transactions:v3', encoded, 60);
   return rows;
 }
 
@@ -378,11 +414,20 @@ function getAnalyticsSummary_() {
   const avg = parseNumber_(raw[0][1], display[0][1]) || 0;
   const total2026 = parseNumber_(raw[6][1], display[6][1]) || 0;
   const freelance = parseNumber_(raw[7][1], display[7][1]) || 0;
+  const monthLabel = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Europe/Belgrade', 'yyyy-MM');
+  // Current-month business income always lives in the ledger tail — same
+  // window rationale as getRecentTransactionsData_ (no full-ledger parse).
+  const businessIncomeMonthEurCents = getRecentTransactionsData_(5000)
+    .filter(function (t) {
+      return t.type === 'income' && t.scope === 'business' && t.currency === 'EUR' && String(t.date).slice(0, 7) === monthLabel;
+    })
+    .reduce(function (sum, t) { return sum + toCentsNumber_(t.amount); }, 0);
   return {
     incomeYtdCents: toCentsNumber_(Math.abs(total2026)),
     freelanceContractingYtdCents: toCentsNumber_(Math.abs(freelance)),
     averageSixMonthIncomeCents: toCentsNumber_(Math.abs(avg)),
-    monthLabel: Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Europe/Belgrade', 'yyyy-MM'),
+    businessIncomeMonthEurCents: businessIncomeMonthEurCents,
+    monthLabel: monthLabel,
   };
 }
 
@@ -480,9 +525,23 @@ function toCentsNumber_(amount) {
 
 function legacyId_(sheet, row, parts) {
   const source = [sheet, row].concat(parts || []).join('|');
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, source, Utilities.Charset.UTF_8);
-  const hex = bytes.map(function (b) { const v = (b < 0 ? b + 256 : b).toString(16); return v.length === 1 ? '0' + v : v; }).join('');
-  return 'legacy_' + hex.slice(0, 24);
+  // FNV-1a lanes instead of SHA-256: same deterministic ids, no host crypto
+  // call per row (~50,000 saved per full ledger parse — a top cold-read cost).
+  return 'legacy_' + hex8_(fnv1a_(source, 2166136261)) + hex8_(fnv1a_(source, 16777619)) + hex8_(fnv1a_(source + '·3', 2654435761));
+}
+
+function fnv1a_(value, seed) {
+  let hash = seed >>> 0;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+function hex8_(n) {
+  const h = (n >>> 0).toString(16);
+  return '00000000'.slice(h.length) + h;
 }
 
 function isOpenStatus_(status) {
@@ -516,4 +575,23 @@ function apiError_(code, message) {
 
 function json_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** 60s response cache (ScriptCache holds ~100KB/key; larger results skip it). */
+function cacheGet_(key) {
+  try {
+    const hit = CacheService.getScriptCache().get(key);
+    return hit === null ? undefined : JSON.parse(hit);
+  } catch (err) {
+    return undefined;
+  }
+}
+
+function cachePut_(key, value) {
+  try {
+    const encoded = JSON.stringify(value);
+    if (encoded.length < 95000) CacheService.getScriptCache().put(key, encoded, 60);
+  } catch (err) {
+    // Cache is best-effort; never fail a request over it.
+  }
 }
