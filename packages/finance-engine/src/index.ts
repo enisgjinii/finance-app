@@ -1,23 +1,52 @@
+/** Debt amounts are EUR-only; see the note on `Debt`. */
+export { DEBT_CURRENCY } from './types.ts';
+
 export type {
   Currency,
   TransactionType,
+  RecordStatus,
+  WriteSource,
   Scope,
   Transaction,
-  Account,
+  AttachmentRef,
   AccountType,
+  Account,
+  PendingStatus,
   PendingPayment,
+  DebtStatus,
   Debt,
-  Budget,
+  DebtPayment,
   BudgetCategory,
+  Budget,
   CarGoal,
   AnalyticsSummary,
   Money,
   TransactionPage,
   DashboardPayload,
+  InvoiceStatus,
+  InvoiceLineItem,
+  InvoicePayment,
+  Invoice,
+  Client,
+  RecurrenceFrequency,
+  RecurringRule,
+  AuditEntry,
+  AppSettings,
 } from './types.ts';
 
 export { toCents, fromCents, sumCents, formatCents, formatMoney } from './money.ts';
-export { isIncomeRecord, isSpendingRecord, isRefundRecord, isCashflowRecord, isOpenStatus, monthOf, byCurrency } from './rules.ts';
+export {
+  isIncomeRecord,
+  isSpendingRecord,
+  isRefundRecord,
+  isCashflowRecord,
+  isOpenStatus,
+  isVoided,
+  normalizeStatus,
+  monthOf,
+  byCurrency,
+  inDateRange,
+} from './rules.ts';
 export {
   calculateTotalBalance,
   calculateMonthlyIncome,
@@ -27,4 +56,55 @@ export {
   calculateNetCashflow,
   calculateGoalProgress,
   calculateAvailableMoney,
+  isoDate,
+  addDays,
+  addMonths,
+  daysBetween,
+  monthRange,
+  calculateRollingWindow,
+  calculateYearToDate,
+  calculateAverageMonthlyIncome,
+  calculateAverageMonthlySpending,
+  calculateReceivables,
+  calculateBudgetUtilization,
+  calculateCashRunwayMonths,
+  breakdown,
+  incomeByClient,
+  incomeByProject,
+  expenseByCategory,
+  calculateCarGoalProjection,
+  estimateCompletionDate,
 } from './calculations.ts';
+export type { RollingWindow, YearToDate, Receivables, BudgetUtilization, BreakdownEntry, CarGoalProjection } from './calculations.ts';
+export {
+  calculateForecast,
+  calculateProjectedEndOfMonth,
+  receivablesAging,
+  nextOccurrence,
+  advanceRecurring,
+} from './forecast.ts';
+export type { ForecastItem, ForecastHorizon, ForecastInput } from './forecast.ts';
+export {
+  lineTotalCents,
+  lineTaxCents,
+  buildLineItem,
+  calculateInvoiceTotals,
+  deriveInvoiceStatus,
+  applyInvoicePayment,
+  defaultInvoiceDueDate,
+  formatInvoiceNumber,
+  DEFAULT_CURRENCY,
+} from './invoice.ts';
+export type { LineItemInput, InvoiceTotals } from './invoice.ts';
+export {
+  ALL_CATEGORIES,
+  INCOME_CATEGORIES,
+  EXPENSE_CATEGORIES,
+  TRANSACTION_TYPES,
+  CREATABLE_TRANSACTION_TYPES,
+  NON_CASHFLOW_TRANSACTION_TYPES,
+  findCategory,
+  categoriesForType,
+  isCategoryValidForType,
+} from './categories.ts';
+export type { CategoryDefinition } from './categories.ts';

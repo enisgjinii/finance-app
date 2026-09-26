@@ -9,9 +9,25 @@
   "scripts": {
     "dev:web": "npm --workspace apps/web run dev",
     "build:web": "npm --workspace apps/web run build",
-    "test": "npm --workspace packages/finance-engine test && node --test \"tests/gateway/*.test.ts\"",
+    "test": "npm run test:engine && npm run test:validation && npm run test:client && npm run test:gateway && npm run test:appsscript && npm run test:mcp && npm run test:web && npm run test:mobile",
     "test:gateway": "node --test \"tests/gateway/*.test.ts\"",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p packages/validation && tsc -p packages/sheets-client && tsc -p tsconfig.api.json"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p packages/validation && tsc -p packages/sheets-client && tsc -p tsconfig.api.json",
+    "test:engine": "npm --workspace packages/finance-engine test",
+    "test:validation": "npm --workspace packages/validation test",
+    "test:client": "node --test \"packages/sheets-client/test/*.test.ts\"",
+    "test:appsscript": "node --test \"tests/apps-script/*.test.ts\"",
+    "test:mcp": "node --test \"apps/mcp-server/test/*.test.ts\"",
+    "test:ci": "npm run typecheck && npm test && npm run build:web",
+    "typecheck:mobile": "npm --workspace apps/mobile run typecheck",
+    "verify": "npm run typecheck && npm test && npm run build:web && npm run typecheck:mobile",
+    "test:web": "node --test \"tests/web/*.test.ts\"",
+    "test:mobile": "node --test \"tests/mobile/*.test.ts\"",
+    "test:browser": "node tests/web/smoke.mjs",
+    "test:live": "node tests/web/sheets-live.mjs",
+    "check:i18n": "node tests/web/i18n-keys.mjs"
   },
-  "type": "module"
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
 }

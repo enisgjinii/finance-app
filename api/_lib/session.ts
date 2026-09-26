@@ -1,12 +1,14 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export type SessionPayload = {
-  /** Google `sub` claim, or 'dev' for the non-production bypass. */
+  /** Google `sub` claim, a dev marker, or an MCP client id. */
   sub: string;
   email: string;
   /** Epoch seconds. */
   exp: number;
   dev?: boolean;
+  /** Only present on MCP-issued sessions: the scopes the bearer token holds. */
+  scopes?: string[];
 };
 
 export const SESSION_COOKIE = 'finance_session';

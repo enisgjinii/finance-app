@@ -1,1 +1,56 @@
-export type {Currency,Transaction,TransactionType,Scope} from '@finance/engine';
+/**
+ * Shared domain types. Re-exports the engine's single source of truth for
+ * entity shapes and calculation results, plus the wire-level contracts, so
+ * web, mobile and MCP never declare their own copies.
+ */
+export type {
+  Account,
+  AccountType,
+  AnalyticsSummary,
+  AppSettings,
+  AttachmentRef,
+  AuditEntry,
+  Budget,
+  BudgetCategory,
+  CarGoal,
+  CarGoalProjection,
+  Client,
+  Currency,
+  DashboardPayload,
+  Debt,
+  DebtPayment,
+  DebtStatus,
+  ForecastHorizon,
+  ForecastInput,
+  ForecastItem,
+  Invoice,
+  InvoiceLineItem,
+  InvoicePayment,
+  InvoiceStatus,
+  InvoiceTotals,
+  Money,
+  PendingPayment,
+  PendingStatus,
+  Receivables,
+  RecordStatus,
+  RecurrenceFrequency,
+  RecurringRule,
+  RollingWindow,
+  Scope,
+  Transaction,
+  TransactionPage,
+  TransactionType,
+  WriteSource,
+  YearToDate,
+} from '@finance/engine';
+
+export type {
+  ApiError,
+  CreateInvoiceRequest,
+  CreateTransactionRequest,
+  ErrorCode,
+  MarkPendingPaidRequest,
+  RecordInvoicePaymentRequest,
+  UpdateTransactionRequest,
+  WriteActionKey,
+} from '@finance/validation';
