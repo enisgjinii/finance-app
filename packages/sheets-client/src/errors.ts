@@ -6,6 +6,7 @@ export type FinanceApiErrorCode =
   | 'invalid_response'
   | 'sheet_mismatch'
   | 'config_missing'
+  | 'writes_disabled'
   | 'unknown';
 
 export class FinanceApiError extends Error {

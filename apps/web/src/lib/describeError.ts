@@ -28,6 +28,8 @@ export function describeError(error: unknown): DescribedError {
         return { titleKey: 'errors.sheetMismatch.title', rawDetail: error.message, hintKey: 'errors.sheetMismatch.hint' };
       case 'invalid_response':
         return { titleKey: 'errors.invalidResponse.title', rawDetail: error.message, hintKey: 'errors.invalidResponse.hint' };
+      case 'writes_disabled':
+        return { titleKey: 'errors.writesDisabled.title', detailKey: 'errors.writesDisabled.detail' };
       default:
         return { titleKey: 'errors.apiError.title', rawDetail: error.message };
     }

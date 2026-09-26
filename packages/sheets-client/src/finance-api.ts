@@ -11,7 +11,7 @@ import type {
   TransactionPage,
   TransactionType,
 } from '@finance/engine';
-import { FinanceApiError } from './errors.ts';
+import { FinanceApiError, type FinanceApiErrorCode } from './errors.ts';
 
 /** Internal action names. UI code must never reference these. */
 type ActionName =
@@ -66,15 +66,24 @@ function unwrap<T>(envelope: unknown, envelopeSchema: { parse: (e: unknown) => u
   return parsed.data as T;
 }
 
-/** Server error codes (Code.gs apiError_) → client FinanceApiError codes. */
-function mapServerCode(code: string | undefined): FinanceApiError['code'] {
+/** Server error codes (Code.gs apiError_ / gateway) → client FinanceApiError codes. */
+function mapServerCode(code: string | undefined): FinanceApiErrorCode {
   switch (code) {
     case 'unauthorized':
+    case 'auth_required':
+    case 'auth_not_configured':
       return 'unauthorized';
     case 'sheet_mismatch':
       return 'sheet_mismatch';
     case 'server_not_configured':
+    case 'config_missing':
       return 'config_missing';
+    case 'timeout':
+      return 'timeout';
+    case 'sheet_unavailable':
+      return 'network';
+    case 'writes_disabled':
+      return 'writes_disabled';
     case 'invalid_request':
     case 'invalid_action':
       return 'invalid_response';

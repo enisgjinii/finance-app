@@ -12,6 +12,9 @@ import { Toast } from '../components/common/Toast';
 import { NAV_PAGES, PAGE_COMPONENTS, type PageKey, type ScopeFilter } from './router';
 import { useToast } from '../hooks/useToast';
 import { useAccounts } from '../hooks/queries';
+import { useAuthSession, useInvalidateSession } from '../hooks/useAuthSession';
+import { LoginScreen } from '../components/auth/LoginScreen';
+import { QueryError, QueryLoading } from '../components/common/QueryState';
 import { IS_MOCK } from '../services/financeApi';
 import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
@@ -21,6 +24,8 @@ const enter = { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, t
 export default function App() {
   const { t, locale, setLocale } = useI18n();
   const { toggleTheme } = useTheme();
+  const session = useAuthSession();
+  const invalidateSession = useInvalidateSession();
   const [page, setPage] = useState<PageKey>('Overview');
   const [scope, setScope] = useState<ScopeFilter>('all');
   const [showAdd, setShowAdd] = useState(false);
@@ -100,11 +105,33 @@ export default function App() {
 
   const PageComponent = PAGE_COMPONENTS[page];
 
+  // Phase A gate: in sheets mode the app renders only with an owner session.
+  if (!IS_MOCK) {
+    if (session.isPending) {
+      return (
+        <div className="login-wrap">
+          <QueryLoading label={t('common.loadingSheet')} />
+        </div>
+      );
+    }
+    if (session.isError) {
+      return (
+        <div className="login-wrap">
+          <QueryError error={session.error} />
+        </div>
+      );
+    }
+    if (!session.data?.authenticated) {
+      return <LoginScreen onAuthenticated={invalidateSession} />;
+    }
+  }
+
   return (
     <div className={`app ${navOpen ? 'nav-open' : ''}`}>
       <Sidebar page={page} onNavigate={goto} />
       {navOpen && <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} />}
       <main>
+        {!IS_MOCK && session.data?.mode === 'dev' && <div className="chip-dev">{t('common.devMode')}</div>}
         <Header
           page={page}
           query={query}

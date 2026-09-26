@@ -107,6 +107,13 @@ export const sq: Record<MessageKey, string> = {
   'accounts.notIncluded': 'Nuk përfshihet në totalin e parave',
   'accounts.emptyTitle': 'Asnjë llogari nuk u kthye',
   'accounts.emptyBody': '“Llogaritë v2” nuk ka ende rreshta me të dhëna.',
+  'accounts.statusActive': 'Aktiv',
+  'accounts.statusClosed': 'Mbyllur / historike',
+  'accounts.statusVerified': 'Verifikuar manualisht',
+  'accounts.typeBank': 'Bankë',
+  'accounts.typeCard': 'Kartë',
+  'accounts.typeWallet': 'Portofoll',
+  'accounts.typeCash': 'Para në dorë',
 
   // Business page
   'business.eyebrow': 'Enis Gjini B.I.',
@@ -210,15 +217,33 @@ export const sq: Record<MessageKey, string> = {
   // App-level toasts
   'toast.mockSaved': 'Transaksioni u ruajt lokalisht (modaliteti mock)',
   'toast.readOnly': 'Faza vetëm-lexim: shkrimet në Sheet vijnë në Fazën 3',
+
+  // Login / owner session
+  'login.title': 'Hapësirë private',
+  'login.subtitle': 'Kërkohet identifikimi i pronarit',
+  'login.hint': 'Kjo aplikacion financiar është privat. Hyr me llogarinë Google të konfiguruar si pronar.',
+  'login.error.notConfigured': 'Autentikimi nuk është konfiguruar ende në server (GOOGLE_CLIENT_ID / OWNER_EMAIL / SESSION_SECRET). Shiko docs/security.md.',
+  'login.error.notOwner': 'Kjo llogari Google nuk është pronari i konfiguruar.',
+  'login.error.retry': 'Hyrja dështoi. Provo përsëri.',
+  'common.devMode': 'Modaliteti dev — përkalimi i autentikimit është aktiv (vetëm lokal)',
+
+  // Security settings
+  'settings.security': 'Siguria',
+  'settings.signedInAs': 'I identifikuar si {email}',
+  'settings.sessionGoogle': 'Sesion pronari me Google · cookie httpOnly',
+  'settings.sessionDev': 'Zhvillim lokal · pa sesion',
+  'settings.sessionMock': 'Të dhëna mock · gateway-i nuk përdoret',
+  'settings.signOut': 'Dil',
+  'settings.signedOutToast': 'Dolë nga sesioni',
   'toast.phaseLocked': 'Ky veprim është planifikuar për fazën tjetër.',
 
   // Error states
-  'errors.configMissing.title': 'Modaliteti Sheets nuk është konfiguruar',
-  'errors.configMissing.detail': 'apps/web/.env.local kërkon VITE_SHEETS_SCRIPT_URL dhe VITE_SHEETS_API_TOKEN.',
-  'errors.configMissing.hint': 'Shiko docs/google-sheets-integration.md, hapi 7.',
-  'errors.unauthorized.title': 'API-ja e Sheets refuzoi tokenin',
-  'errors.unauthorized.detail': 'VITE_SHEETS_API_TOKEN nuk përputhet me vetinë API_TOKEN te Script Properties.',
-  'errors.unauthorized.hint': 'Rikopo tokenin nga Apps Script → Project settings → Script Properties.',
+  'errors.configMissing.title': 'Gateway-i nuk është konfiguruar',
+  'errors.configMissing.detail': 'Serverit i mungojnë APPS_SCRIPT_URL / APPS_SCRIPT_API_TOKEN.',
+  'errors.configMissing.hint': 'Vendosi si ndryshore serveri (mjedisi i projektit Vercel, ose .env në rrënjë gjatë zhvillimit) — shiko docs/security.md.',
+  'errors.unauthorized.title': 'Nuk je i identifikuar si pronar',
+  'errors.unauthorized.detail': 'Cookie i sesionit mungon ose ka skaduar.',
+  'errors.unauthorized.hint': 'Hyr sërish — sesioni zgjat 12 orë.',
   'errors.network.title': 'Nuk arrihet dot API-ja e Sheets',
   'errors.network.hint': 'Kontrollo URL-në e deposhtimit dhe nëse Web App është ende i deposhtuar.',
   'errors.timeout.title': 'API-ja e Sheets mori shumë kohë',
@@ -228,5 +253,7 @@ export const sq: Record<MessageKey, string> = {
   'errors.invalidResponse.title': 'API-ja ktheu format të papritur',
   'errors.invalidResponse.hint': 'Konfirmo që Web App të jetë deposhtuar me appsscript.json nga kjo deponi.',
   'errors.apiError.title': 'API-ja e Sheets njoftoi një gabim',
+  'errors.writesDisabled.title': 'Shkrimet nuk janë aktivizuar ende',
+  'errors.writesDisabled.detail': 'Gateway-i është vetëm-për-lexim me dizajn derisa të vijnë shkrimet (Faza B).',
   'errors.unexpected.title': 'Gabim i papritur klienti',
 };

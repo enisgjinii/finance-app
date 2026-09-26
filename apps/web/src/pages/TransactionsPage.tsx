@@ -4,7 +4,9 @@ import type { TransactionType } from '@finance/engine';
 import type { PageProps } from '../app/router';
 import { useTransactions } from '../hooks/queries';
 import { TransactionRow } from '../components/common/TransactionRow';
-import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { Select } from '../components/common/Select';
+import { SkeletonRows } from '../components/common/Skeleton';
+import { QueryError } from '../components/common/QueryState';
 import { monthLabel } from '../lib/format';
 import { useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/en';
@@ -59,38 +61,46 @@ export function TransactionsPage({ query, onAdd }: PageProps) {
           <Search size={16} />
           <input value={query} readOnly placeholder={t('transactions.searchPlaceholder')} />
         </div>
-        <select className="filter" value={month} onChange={(e) => { setMonth(e.target.value); setPage(1); }}>
-          <option value="">{t('transactions.allMonths')}</option>
-          {(facets?.months ?? []).map((m) => (
-            <option key={m} value={m}>
-              {monthLabel(m, locale)}
-            </option>
-          ))}
-        </select>
-        <select className="filter" value={account} onChange={(e) => { setAccount(e.target.value); setPage(1); }}>
-          <option value="">{t('transactions.allAccounts')}</option>
-          {(facets?.accounts ?? []).map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </select>
-        <select className="filter" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
-          <option value="">{t('transactions.allCategories')}</option>
-          {(facets?.categories ?? []).map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-        <select className="filter" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-          <option value="">{t('transactions.allTypes')}</option>
-          {(facets?.types ?? []).map((txType) => (
-            <option key={txType} value={txType}>
-              {TYPE_KEYS[txType] ? t(TYPE_KEYS[txType]) : txType}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={month}
+          ariaLabel={t('transactions.allMonths')}
+          onChange={(next) => { setMonth(next); setPage(1); }}
+          options={[
+            { value: '', label: t('transactions.allMonths') },
+            ...(facets?.months ?? []).map((m) => ({ value: m, label: monthLabel(m, locale) })),
+          ]}
+        />
+        <Select
+          value={account}
+          ariaLabel={t('transactions.allAccounts')}
+          onChange={(next) => { setAccount(next); setPage(1); }}
+          options={[
+            { value: '', label: t('transactions.allAccounts') },
+            ...(facets?.accounts ?? []).map((a) => ({ value: a, label: a })),
+          ]}
+        />
+        <Select
+          value={category}
+          ariaLabel={t('transactions.allCategories')}
+          onChange={(next) => { setCategory(next); setPage(1); }}
+          options={[
+            { value: '', label: t('transactions.allCategories') },
+            ...(facets?.categories ?? []).map((c) => ({ value: c, label: c })),
+          ]}
+        />
+        <Select
+          value={type}
+          ariaLabel={t('transactions.allTypes')}
+          onChange={(next) => { setType(next); setPage(1); }}
+          options={[
+            { value: '', label: t('transactions.allTypes') },
+            ...(facets?.types ?? []).map((txType) => ({ value: txType, label: TYPE_KEYS[txType] ? t(TYPE_KEYS[txType]) : txType })),
+          ]}
+        />
       </div>
       <div className="panel table">
         {result.isPending ? (
-          <QueryLoading label={t('transactions.loading')} />
+          <SkeletonRows count={6} />
         ) : result.isError ? (
           <QueryError error={result.error} />
         ) : result.data && result.data.items.length ? (

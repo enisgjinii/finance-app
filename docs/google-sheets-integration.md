@@ -83,21 +83,28 @@ If `API_TOKEN` is missing the API fails closed: every request returns `unauthori
 4. Click **Deploy** → authorize again if asked.
 5. Google shows a **Web app URL** ending in `/exec`. **Copy it.** (Every re-deploy requires choosing “New version” in **Deploy → Manage deployments**, otherwise the URL keeps serving old code.)
 
-## 7. Put the URL and token in apps/web/.env.local
+## 7. Put the URL and token in the SERVER environment (not the browser)
 
-```bash
-cp .env.example apps/web/.env.local
+Since Phase A the browser never holds the Apps Script URL or token. Copy the values into the **repo-root** `.env` (local dev) and the Vercel project's Environment Variables (production):
+
+```ini
+# .env (repo root) — server-only, git-ignored
+APPS_SCRIPT_URL=https://script.google.com/macros/s/XXXXXXXX/exec
+APPS_SCRIPT_API_TOKEN=<the openssl rand value from step 4>
+OWNER_EMAIL=your@gmail.com
+GOOGLE_CLIENT_ID=<from Google Cloud Console — see docs/security.md>
+SESSION_SECRET=<openssl rand -hex 32>
+GATEWAY_ALLOW_UNAUTHENTICATED_DEV=true   # local only; remove to test real login; never set in Vercel
 ```
 
-Edit `apps/web/.env.local`:
+And `apps/web/.env.local` keeps only public settings:
 
 ```ini
 VITE_DATA_SOURCE=sheets
-VITE_SHEETS_SCRIPT_URL=https://script.google.com/macros/s/XXXXXXXX/exec
-VITE_SHEETS_API_TOKEN=<the openssl rand value from step 4>
+VITE_GOOGLE_CLIENT_ID=<same client ID>
 ```
 
-`.env.local` is git-ignored (see `.gitignore`). Vite only loads env files inside `apps/web/`, not the repo root. Restart `npm run dev:web` after changing it.
+Restart `npm run dev:web` after changing either file. See [docs/security.md](./security.md) for the full model.
 
 ## 8. How to test the API
 

@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import type { Scope, Transaction, TransactionType } from '@finance/engine';
 import { useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/en';
+import { Select } from './Select';
 
 export type TransactionDraft = Omit<Transaction, 'id' | 'verified'>;
 
@@ -106,21 +107,23 @@ export function AddTransactionModal({
           <div className="form-row">
             <label>
               {t('modal.scope')}
-              <select value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-                {SCOPES.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {t(option.labelKey)}
-                  </option>
-                ))}
-              </select>
+              <Select
+                block
+                value={scope}
+                ariaLabel={t('modal.scope')}
+                onChange={(next) => setScope(next as Scope)}
+                options={SCOPES.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
+              />
             </label>
             <label>
               {t('modal.account')}
-              <select value={account} onChange={(e) => setAccount(e.target.value)}>
-                {(accounts.length ? accounts : ['Cash']).map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
+              <Select
+                block
+                value={account}
+                ariaLabel={t('modal.account')}
+                onChange={setAccount}
+                options={(accounts.length ? accounts : ['Cash']).map((name) => ({ value: name, label: name }))}
+              />
             </label>
           </div>
           <label>

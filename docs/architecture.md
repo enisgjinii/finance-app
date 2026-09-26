@@ -7,8 +7,10 @@ The canonical store remains the existing Google Sheet. Phase 2 replaced the prot
 ```text
 Google Sheet (Finance Tracker — Master)
       ↓  batched getValues() reads, header-verified, 5-min cache
-google-apps-script/            Apps Script Web App (doGet/doPost router, token auth)
-      ↓  JSON envelope { ok, action, data | error }
+google-apps-script/Code.gs     Apps Script Web App (doGet/doPost router, token auth)
+      ↑  server-to-server only — the token lives in gateway env, never the browser
+api/_lib + api/{finance,auth}  Vercel gateway: owner session + read-only allowlist
+      ↑  httpOnly session cookie (Google Sign-In → OWNER_EMAIL check)
 packages/sheets-client         typed transport; Zod-validated responses; no action names leak upward
       ↓  financeApi.dashboard.get() / transactions.list() / accounts.list() / ...
 apps/web                       React + Vite + TanStack Query
@@ -17,6 +19,8 @@ packages/validation            Zod wire contracts shared by client & future serv
 packages/types                 re-exports of engine domain types
 apps/mobile                    Expo shell; reuses engine/sheets-client (no screen work yet)
 ```
+
+Phase A (security) added the gateway + owner authentication layer — see [docs/phase-a-security-plan.md](./phase-a-security-plan.md) and [docs/security.md](./security.md). The Apps Script token is no longer present in the browser bundle.
 
 **Writes are deliberately not implemented.** The Sheet stays untouched until the read-only figures below are verified against it:
 

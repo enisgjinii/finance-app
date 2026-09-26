@@ -3,11 +3,16 @@ import { DATA_SOURCE } from '../lib/env';
 import { readSettings, writeSettings } from '../lib/settings';
 import type { PageProps } from '../app/router';
 import { LOCALES, useI18n } from '../i18n';
+import { Select } from '../components/common/Select';
 import { useTheme } from '../lib/theme';
+import { useAuthSession, useInvalidateSession } from '../hooks/useAuthSession';
+import { signOut } from '../services/auth';
 
 export function SettingsPage({ notify }: PageProps) {
   const { t, locale, setLocale } = useI18n();
   const { theme, setTheme } = useTheme();
+  const session = useAuthSession();
+  const invalidateSession = useInvalidateSession();
   const [settings, setSettings] = useState(readSettings);
 
   const update = (patch: Parameters<typeof writeSettings>[0]) => {
@@ -58,10 +63,16 @@ export function SettingsPage({ notify }: PageProps) {
           <p>{t('settings.profileBody')}</p>
           <label>
             {t('settings.invoiceCurrency')}
-            <select value={settings.invoiceCurrency} onChange={(e) => update({ invoiceCurrency: e.target.value as 'EUR' | 'USD' })}>
-              <option value="EUR">EUR</option>
-              <option value="USD">USD</option>
-            </select>
+            <Select
+              block
+              value={settings.invoiceCurrency}
+              ariaLabel={t('settings.invoiceCurrency')}
+              onChange={(next) => update({ invoiceCurrency: next === 'USD' ? 'USD' : 'EUR' })}
+              options={[
+                { value: 'EUR', label: 'EUR' },
+                { value: 'USD', label: 'USD' },
+              ]}
+            />
           </label>
           <label>
             {t('settings.accountant')}
@@ -84,6 +95,33 @@ export function SettingsPage({ notify }: PageProps) {
             {t('settings.pensionRate')}
             <input type="number" defaultValue={settings.pensionRatePercent} onBlur={(e) => update({ pensionRatePercent: Number(e.target.value) || 0 })} />
           </label>
+        </div>
+        <div className="panel setting">
+          <span className="label">{t('settings.security')}</span>
+          {DATA_SOURCE === 'mock' ? (
+            <>
+              <h2>{t('settings.modeMock')}</h2>
+              <p>{t('settings.sessionMock')}</p>
+            </>
+          ) : (
+            <>
+              <h2>{session.data?.email ? t('settings.signedInAs', { email: session.data.email }) : '—'}</h2>
+              <p>{session.data?.mode === 'dev' ? t('settings.sessionDev') : t('settings.sessionGoogle')}</p>
+              {session.data?.mode === 'dev' && <p className="muted">{t('common.devMode')}</p>}
+              {session.data?.authenticated && (
+                <button
+                  className="outline"
+                  onClick={async () => {
+                    await signOut();
+                    invalidateSession();
+                    notify(t('settings.signedOutToast'));
+                  }}
+                >
+                  {t('settings.signOut')}
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
     </section>

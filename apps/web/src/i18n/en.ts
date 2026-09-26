@@ -106,6 +106,13 @@ export const en = {
   'accounts.notIncluded': 'Not included in total money',
   'accounts.emptyTitle': 'No accounts returned',
   'accounts.emptyBody': '“Llogaritë v2” has no populated rows yet.',
+  'accounts.statusActive': 'Active',
+  'accounts.statusClosed': 'Closed · historical',
+  'accounts.statusVerified': 'Manually verified',
+  'accounts.typeBank': 'Bank',
+  'accounts.typeCard': 'Card',
+  'accounts.typeWallet': 'Wallet',
+  'accounts.typeCash': 'Cash',
 
   // Business page
   'business.eyebrow': 'Enis Gjini B.I.',
@@ -209,15 +216,33 @@ export const en = {
   // App-level toasts
   'toast.mockSaved': 'Transaction saved locally (mock mode)',
   'toast.readOnly': 'Read-only phase: writes to the Sheet arrive in Phase 3',
+
+  // Login / owner session
+  'login.title': 'Private workspace',
+  'login.subtitle': 'Owner sign-in required',
+  'login.hint': 'This finance app is private. Sign in with the configured owner Google account.',
+  'login.error.notConfigured': 'Authentication is not configured on the server yet (GOOGLE_CLIENT_ID / OWNER_EMAIL / SESSION_SECRET). See docs/security.md.',
+  'login.error.notOwner': 'This Google account is not the configured owner.',
+  'login.error.retry': 'Sign-in failed. Please try again.',
+  'common.devMode': 'Dev mode — authentication bypass is active (local only)',
+
+  // Security settings
+  'settings.security': 'Security',
+  'settings.signedInAs': 'Signed in as {email}',
+  'settings.sessionGoogle': 'Owner session via Google · httpOnly cookie',
+  'settings.sessionDev': 'Local development · no session',
+  'settings.sessionMock': 'Mock data · gateway not used',
+  'settings.signOut': 'Sign out',
+  'settings.signedOutToast': 'Signed out',
   'toast.phaseLocked': 'This action is planned for the next phase.',
 
   // Error states (describeError keys)
-  'errors.configMissing.title': 'Sheets mode is not configured',
-  'errors.configMissing.detail': 'apps/web/.env.local needs VITE_SHEETS_SCRIPT_URL and VITE_SHEETS_API_TOKEN.',
-  'errors.configMissing.hint': 'See docs/google-sheets-integration.md, step 7.',
-  'errors.unauthorized.title': 'The Sheets API rejected the token',
-  'errors.unauthorized.detail': 'VITE_SHEETS_API_TOKEN does not match the API_TOKEN Script Property.',
-  'errors.unauthorized.hint': 'Re-copy the token from Apps Script → Project settings → Script Properties.',
+  'errors.configMissing.title': 'The gateway is not configured',
+  'errors.configMissing.detail': 'The server lacks APPS_SCRIPT_URL / APPS_SCRIPT_API_TOKEN.',
+  'errors.configMissing.hint': 'Set them as server environment variables (Vercel project env, or root .env in local dev) — see docs/security.md.',
+  'errors.unauthorized.title': 'Not signed in as the owner',
+  'errors.unauthorized.detail': 'The session cookie is missing or expired.',
+  'errors.unauthorized.hint': 'Sign in again — the session lasts 12 hours.',
   'errors.network.title': 'Cannot reach the Sheets API',
   'errors.network.hint': 'Check the deployment URL and that the Web App is still deployed.',
   'errors.timeout.title': 'The Sheets API took too long',
@@ -227,6 +252,8 @@ export const en = {
   'errors.invalidResponse.title': 'The API returned an unexpected format',
   'errors.invalidResponse.hint': 'Confirm the Web App is deployed with appsscript.json from this repo.',
   'errors.apiError.title': 'The Sheets API reported an error',
+  'errors.writesDisabled.title': 'Writes are not enabled yet',
+  'errors.writesDisabled.detail': 'The gateway is read-only by design until Phase B ships.',
   'errors.unexpected.title': 'Unexpected client error',
 } as const;
 
