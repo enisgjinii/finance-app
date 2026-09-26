@@ -13,7 +13,7 @@ export type GatewayConfig = {
   allowDevBypass: boolean;
   /**
    * Financial emergency kill-switch. When false, reads keep working and every
-   * mutation returns a controlled `writes_disabled`. Defaults to TRUE so an
+   * mutation returns a controlled `writes_disabled`. Defaults to FALSE so an
    * unset variable can never accidentally enable production writes.
    */
   writesEnabled: boolean;

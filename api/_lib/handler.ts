@@ -39,8 +39,8 @@ import {
 } from '@finance/engine';
 import { authConfigured, financeConfigured, loadConfig, validateProductionConfig, writeBlockReason, type GatewayConfig } from './config.ts';
 import { callRead, callWrite } from './apps-script.ts';
-import { cacheKey, dedup, sharedCache, type KeyValueCache } from './memory-cache.ts';
-import { createRateLimiter, sharedRateLimiter, type RateLimiter } from './rate-limit.ts';
+import { cacheKey, sharedCache, type KeyValueCache } from './memory-cache.ts';
+import { anonymousRateLimiter, createRateLimiter, sharedRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { jsonLogger, routeOf, type Logger } from './logger.ts';
 import { createSessionToken, parseCookie, sessionCookie, SESSION_COOKIE, SESSION_TTL_SECONDS, verifySessionToken } from './session.ts';
 import { verifyGoogleIdToken } from './google.ts';
@@ -176,7 +176,7 @@ async function identify(req: GatewayRequest, config: GatewayConfig, now: number)
   const nativeBearer = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (nativeBearer && config.sessionSecret) {
     const payload = verifySessionToken(nativeBearer.trim(), config.sessionSecret, now);
-    if (payload && !payload.scopes) {
+    if (payload?.purpose === 'native' && !payload.scopes && !payload.dev) {
       return { kind: 'owner', email: payload.email, sub: payload.sub, scopes: ALL_SCOPES, actor: 'owner-native' };
     }
   }
@@ -184,7 +184,7 @@ async function identify(req: GatewayRequest, config: GatewayConfig, now: number)
   if (config.sessionSecret) {
     const token = parseCookie(req.headers.cookie, SESSION_COOKIE);
     const payload = token ? verifySessionToken(token, config.sessionSecret, now) : null;
-    if (payload) {
+    if (payload && payload.purpose !== 'native') {
       // A session carrying scopes was issued to an MCP client, so it is bound
       // to exactly those scopes. A browser session has none and is the owner.
       if (payload.scopes) {
@@ -233,6 +233,9 @@ function assertBodySize(req: GatewayRequest, config: GatewayConfig): void {
   if (typeof req.body === 'string' && Buffer.byteLength(req.body) > config.maxBodyBytes) {
     throw gatewayError(413, 'upload_too_large', 'The request body is too large.');
   }
+  if (req.body !== null && typeof req.body === 'object' && Buffer.byteLength(JSON.stringify(req.body)) > config.maxBodyBytes) {
+    throw gatewayError(413, 'upload_too_large', 'The request body is too large.');
+  }
 }
 
 /* ─────────────────────────── auth routes ─────────────────────────── */
@@ -244,6 +247,7 @@ async function handleAuthSession(req: GatewayRequest, config: GatewayConfig, dep
   if (req.method === 'GET') {
     const identity = await identify(req, config, now);
     if (identity.kind === 'owner' || identity.kind === 'dev') {
+      requireIdentity(identity, config);
       return json(200, { authenticated: true, email: identity.email, mode: identity.kind === 'dev' ? 'dev' : 'session' });
     }
     return json(200, { authenticated: false, authConfigured: authConfigured(config) });
@@ -261,17 +265,19 @@ async function handleAuthSession(req: GatewayRequest, config: GatewayConfig, dep
       allowedEmail: config.ownerEmail,
       now,
     });
+    const native = (req.body as { client?: unknown } | undefined)?.client === 'native';
+    const exp = Math.floor(now / 1000) + SESSION_TTL_SECONDS;
     const token = createSessionToken(
-      { sub: claims.sub, email: claims.email.toLowerCase(), exp: Math.floor(now / 1000) + SESSION_TTL_SECONDS },
+      { sub: claims.sub, email: claims.email.toLowerCase(), exp, ...(native ? { purpose: 'native' as const } : {}) },
       config.sessionSecret,
     );
-    const native = (req.body as { client?: unknown } | undefined)?.client === 'native';
     return native
-      ? json(200, { authenticated: true, email: claims.email.toLowerCase(), mode: 'native', token })
+      ? json(200, { authenticated: true, email: claims.email.toLowerCase(), mode: 'native', token, expiresAt: exp * 1000 })
       : json(200, { authenticated: true, email: claims.email.toLowerCase(), mode: 'session' }, { 'set-cookie': sessionCookie(token, { secure }) });
   }
 
   if (req.method === 'DELETE') {
+    assertSameOrigin(req);
     return json(200, { authenticated: false }, { 'set-cookie': sessionCookie('', { secure, maxAge: 0 }) });
   }
   throw gatewayError(405, 'method_not_allowed', 'Unsupported auth method.');
@@ -285,13 +291,15 @@ const STALE_TTL_SECONDS = 900;
 async function cachedRead(segment: string, query: Record<string, string>, config: GatewayConfig, deps: Deps, cache: KeyValueCache): Promise<{ value: unknown; stale: boolean }> {
   const key = cacheKey(segment, query);
   try {
-    const data = await dedup(key, () => callRead(READ_ACTIONS[segment], query, config, deps.fetchAppsScript ?? fetch));
+    // Never join a pre-write read from another request. A mutation may have
+    // completed on another instance while that older read is still in flight.
+    const data = await callRead(READ_ACTIONS[segment], query, config, deps.fetchAppsScript ?? fetch);
     const encoded = JSON.stringify(data);
     cache.put(`stale:${key}`, encoded, STALE_TTL_SECONDS);
     return { value: data, stale: false };
   } catch (err) {
     const stale = cache.get(`stale:${key}`);
-    if (stale) {
+    if (stale && err instanceof GatewayError && ['sheet_unavailable', 'upstream_timeout', 'rate_limited'].includes(err.code)) {
       // Upstream failed (timeout/quota) — degrade to the last known data.
       return { value: JSON.parse(stale), stale: true };
     }
@@ -369,6 +377,8 @@ async function handleDerived(
     cachedRead('clients', {}, config, deps, cache),
   ]);
 
+  const inputsStale = [accountsRes, dashboardRes, pendingRes, debtsRes, budgetRes, carGoalRes, invoicesRes, recurringRes, clientsRes].some((result) => result.stale);
+
   void accountsRes;
   const dashboard = DashboardSchema.parse(dashboardRes.value);
   const pending = (pendingRes.value as { items: PendingPayment[] }).items;
@@ -402,7 +412,7 @@ async function handleDerived(
         },
         writeCapability: { enabled: config.writesEnabled, reason: writeBlockReason(config) },
       }),
-      stale: accountsRes.stale || dashboardRes.stale,
+      stale: inputsStale,
     };
   }
 
@@ -439,7 +449,7 @@ async function handleDerived(
         incomeByProject: incomeByProject(transactions, currency),
         expenseByCategory: expenseByCategory(transactions, currency),
       }),
-      stale: transactionsRes.stale,
+      stale: inputsStale || transactionsRes.stale,
     };
   }
 
@@ -460,7 +470,7 @@ async function handleDerived(
           budget,
         }),
       }),
-      stale: transactionsRes.stale,
+      stale: inputsStale || transactionsRes.stale,
     };
   }
 
@@ -502,7 +512,7 @@ async function handleDerived(
     if (cl.length) groups.push({ kind: 'client', items: cl });
 
     const total = groups.reduce((sum, g) => sum + g.items.length, 0);
-    return { value: SearchResultSchema.parse({ query: needle, total, truncated: total >= limit, groups }), stale: transactionsRes.stale };
+    return { value: SearchResultSchema.parse({ query: needle, total, truncated: total >= limit, groups }), stale: inputsStale || transactionsRes.stale };
   }
 
   throw gatewayError(404, 'not_found', 'Unknown finance endpoint.');
@@ -588,7 +598,7 @@ async function handleMutation(req: GatewayRequest, config: GatewayConfig, deps: 
 
   const match = path.match(route.pattern);
   const entityId = match?.[1] ? decodeURIComponent(match[1]) : undefined;
-  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  let body = { ...(req.body && typeof req.body === 'object' ? req.body : {}) } as Record<string, unknown>;
   if (entityId) body.id = entityId;
 
   // A client may send the idempotency key in the body or as a header; the header
@@ -607,10 +617,11 @@ async function handleMutation(req: GatewayRequest, config: GatewayConfig, deps: 
         parsed.error.issues.map((issue) => ({ path: issue.path.map(String).join('.'), message: issue.message })),
       );
     }
+    body = parsed.data as Record<string, unknown>;
   }
 
   const result = await callWrite(
-    { action: route.key, body, actor: identity.actor, source: req.source ?? 'web', requestId },
+    { action: route.key, body, actor: identity.actor, source: req.source ?? (identity.actor === 'owner-native' ? 'mobile' : 'web'), requestId },
     config,
     deps.fetchAppsScript ?? fetch,
   );
@@ -634,12 +645,13 @@ export async function handleGateway(rawReq: GatewayRequest, deps: Deps = {}): Pr
   const path = rawReq.path.replace(/\/+$/, '') || '/';
   const route = routeOf(path);
   const started = Date.now();
+  let retryAfterSeconds: number | undefined;
 
   try {
     // Production fails closed: a misconfigured deployment must not serve
     // unauthenticated, unverifiable or read-only-by-accident financial data.
     const problems = validateProductionConfig(config);
-    if (problems.length && !['/api/auth/session'].includes(path)) {
+    if (problems.length) {
       log({ requestId, method: rawReq.method, route, status: 503, durationMs: Date.now() - started, code: 'config_missing' });
       return {
         status: 503,
@@ -657,13 +669,15 @@ export async function handleGateway(rawReq: GatewayRequest, deps: Deps = {}): Pr
 
     const identity = await identify(rawReq, config, now);
 
-    const limit = limiter.check(
+    const requestLimiter = identity.kind === 'anonymous' ? (deps.rateLimiter ?? anonymousRateLimiter) : limiter;
+    const limit = requestLimiter.check(
       `${identity.kind}:${identity.sub ?? identity.email ?? clientIp(rawReq)}`,
       now,
       config.rateLimitMax,
       config.rateLimitWindowMs,
     );
     if (!limit.allowed) {
+      retryAfterSeconds = limit.retryAfterSeconds;
       throw gatewayError(429, 'rate_limited', 'Too many requests. Slow down and try again shortly.');
     }
 
@@ -694,14 +708,14 @@ export async function handleGateway(rawReq: GatewayRequest, deps: Deps = {}): Pr
       source: identity.kind === 'mcp' ? 'mcp' : undefined,
       stale: response.headers?.['x-finance-stale'] === '1',
     });
-    return { ...response, headers: { ...response.headers, 'x-request-id': requestId, 'x-content-type-options': 'nosniff' } };
+    return { ...response, headers: { ...response.headers, 'cache-control': 'no-store', 'x-request-id': requestId, 'x-content-type-options': 'nosniff' } };
   } catch (err) {
     if (err instanceof GatewayError) {
       log({ requestId, method: rawReq.method, route, status: err.status, durationMs: Date.now() - started, code: err.code });
       return {
         status: err.status,
         body: { ok: false, error: { code: err.code, message: err.message, fieldErrors: err.fieldErrors, requestId } },
-        headers: { 'x-request-id': requestId, 'x-content-type-options': 'nosniff' },
+        headers: { 'cache-control': 'no-store', 'x-request-id': requestId, 'x-content-type-options': 'nosniff', ...(retryAfterSeconds ? { 'retry-after': String(retryAfterSeconds) } : {}) },
       };
     }
     log({ requestId, method: rawReq.method, route, status: 500, durationMs: Date.now() - started, code: 'internal' });

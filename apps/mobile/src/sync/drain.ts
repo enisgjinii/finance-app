@@ -12,11 +12,9 @@
 export type DrainDecision =
   /** The gateway accepted it. Drop the row and invalidate the affected reads. */
   | 'sent'
-  /** The gateway already had it under the same key. Same as sent, but not a new write. */
-  | 'replayed'
   /** The gateway refused it permanently. Drop it and tell the user; do not loop. */
   | 'dropped'
-  /** The device is offline again. Stop here so the rest keep their order. */
+  /** The device is offline, unauthorized, or dependency-limited. Stop so FIFO order is preserved. */
   | 'halt';
 
 /**
@@ -28,13 +26,10 @@ export type DrainDecision =
 export function decideDrain(errorCode: string | null): DrainDecision {
   if (errorCode === null) return 'sent';
   if (errorCode === 'offline') return 'halt';
-  // The server already has this write under the same idempotency key. Replaying
-  // is a no-op, so the row is finished rather than failed. This is the case that
-  // closes the crash-after-commit window.
-  if (errorCode === 'duplicate_request') return 'replayed';
-  // Every other typed rejection is permanent: the request was understood and
-  // refused, so retrying it would fail identically forever and block each write
-  // queued behind it.
+  if (errorCode === 'auth_required') return 'halt';
+  if (errorCode === 'rate_limited' || errorCode === 'upstream_timeout' || errorCode === 'sheet_unavailable') return 'halt';
+  // duplicate_request means the same key was reused for a different operation
+  // or payload. That is a conflict to surface, not a successful replay.
   return 'dropped';
 }
 

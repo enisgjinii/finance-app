@@ -9,7 +9,7 @@
   "scripts": {
     "dev:web": "npm --workspace apps/web run dev",
     "build:web": "npm --workspace apps/web run build",
-    "test": "npm run test:engine && npm run test:validation && npm run test:client && npm run test:gateway && npm run test:appsscript && npm run test:mcp && npm run test:web && npm run test:mobile",
+    "test": "npm run test:engine && npm run test:validation && npm run test:client && npm run test:gateway && npm run test:appsscript && npm run test:mcp && npm run test:web && npm run test:mobile && npm run test:ci-scripts",
     "test:gateway": "node --test \"tests/gateway/*.test.ts\"",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p packages/validation && tsc -p packages/sheets-client && tsc -p tsconfig.api.json",
     "test:engine": "npm --workspace packages/finance-engine test",
@@ -22,12 +22,18 @@
     "verify": "npm run typecheck && npm test && npm run build:web && npm run typecheck:mobile",
     "test:web": "node --test \"tests/web/*.test.ts\"",
     "test:mobile": "node --test \"tests/mobile/*.test.ts\"",
+    "test:ci-scripts": "node --test \"tests/ci/*.test.mjs\"",
     "test:browser": "node tests/web/smoke.mjs",
     "test:live": "node tests/web/sheets-live.mjs",
-    "check:i18n": "node tests/web/i18n-keys.mjs"
+    "check:i18n": "node tests/web/i18n-keys.mjs",
+    "check:node": "node scripts/ci/require-node-version.mjs",
+    "check:secrets-history": "node scripts/ci/secret-history-scan.mjs"
   },
   "type": "module",
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

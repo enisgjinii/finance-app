@@ -25,7 +25,7 @@ export function ClientsPanel() {
   const [country, setCountry] = useState('');
   const [defaultCurrency, setDefaultCurrency] = useState<'EUR' | 'USD'>('EUR');
   const [formError, setFormError] = useState<string | null>(null);
-  const [key] = useState(() => newIdempotencyKey('web-client'));
+  const [key, setKey] = useState(() => newIdempotencyKey('web-client'));
 
   const totals = useMemo(() => {
     const map = new Map<string, { billed: number; paid: number; outstanding: number; count: number }>();
@@ -59,6 +59,7 @@ export function ClientsPanel() {
       setEmail('');
       setCountry('');
       setAdding(false);
+      setKey(newIdempotencyKey('web-client'));
     } catch {
       // Reported by the mutation hook.
     }
@@ -74,7 +75,15 @@ export function ClientsPanel() {
           <span className="label">{t('clients.title')}</span>
           <h2>{t('clients.title')}</h2>
         </div>
-        <button className="outline" onClick={() => setAdding((open) => !open)}>
+        <button
+          className="outline"
+          onClick={() =>
+            setAdding((open) => {
+              if (!open) setKey(newIdempotencyKey('web-client'));
+              return !open;
+            })
+          }
+        >
           <Plus size={15} />
           {t('clients.create')}
         </button>

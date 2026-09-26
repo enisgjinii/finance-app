@@ -12,6 +12,7 @@
     "@finance/engine": "*",
     "@finance/sheets-client": "*",
     "@finance/validation": "*",
+    "@react-native-google-signin/google-signin": "^16.0.0",
     "expo": "57.0.25",
     "expo-local-authentication": "57.0.3",
     "expo-router": "57.0.23",

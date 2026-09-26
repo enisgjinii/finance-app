@@ -1,5 +1,6 @@
 /**
- * In-process fixed-window rate limiter.
+ * Per-instance best-effort fixed-window limiter. Counters are not shared
+ * across Vercel instances and cannot guarantee a global request quota.
  *
  * Scope is deliberately coarse: one window per identity (owner session, MCP
  * client, or anonymous IP). The goal is to keep a runaway client or a leaked
@@ -21,6 +22,7 @@ export type RateLimiter = {
 };
 
 export function createRateLimiter(maxBuckets = 5000): RateLimiter {
+  if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 1) throw new RangeError('maxBuckets must be a positive integer');
   const buckets = new Map<string, Bucket>();
 
   /**
@@ -53,9 +55,10 @@ export function createRateLimiter(maxBuckets = 5000): RateLimiter {
 
   return {
     check(key, now, max, windowMs) {
-      sweep(now);
+      if (key.length > 256) key = 'oversized-key';
       const existing = buckets.get(key);
       if (!existing || existing.resetAt <= now) {
+        if (!existing) sweep(now);
         buckets.set(key, { count: 1, resetAt: now + windowMs });
         return { allowed: true, remaining: Math.max(0, max - 1), retryAfterSeconds: 0 };
       }
@@ -79,3 +82,5 @@ export function createRateLimiter(maxBuckets = 5000): RateLimiter {
 }
 
 export const sharedRateLimiter = createRateLimiter();
+/** Untrusted addresses cannot evict authenticated users' buckets. */
+export const anonymousRateLimiter = createRateLimiter(1000);

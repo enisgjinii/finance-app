@@ -17,6 +17,7 @@ import { API_CONFIG } from '../api/config.ts';
 import { clearCache, readCache, writeCache, type CacheSegment, type CachedRead } from '../storage/cache.ts';
 import { enqueue, listQueued, markAttempt, markFailed, remove, type QueuedRow } from '../storage/queue.ts';
 import { decideDrain } from './drain.ts';
+import { drainQueued, runWrite, type PendingWrite as EnginePendingWrite, type QueueableWrite } from './queueEngine.ts';
 import type { WriteActionKey } from '@finance/validation';
 
 export { finance };
@@ -140,14 +141,7 @@ export async function invalidateAfterWrite(action: string): Promise<void> {
  * from the action name at replay time is how an update ends up posted without its
  * id.
  */
-export type PendingWrite = {
-  action: WriteActionKey;
-  /** Dotted path on the client, e.g. `transactions.update`. */
-  call: string;
-  /** Positional arguments, JSON-safe. */
-  args: unknown[];
-  body: Record<string, unknown>;
-};
+export type PendingWrite = EnginePendingWrite & { action: WriteActionKey };
 
 /**
  * Send a write, or queue it when the device is offline.
@@ -157,24 +151,20 @@ export type PendingWrite = {
  * yet. A typed rejection from the gateway is never queued: the request was
  * understood and refused, and replaying it would fail identically.
  */
-export async function writeOffline<T>(write: PendingWrite, send: () => Promise<T>): Promise<{ queued: boolean; result?: T; idempotencyKey: string }> {
-  const idempotencyKey = typeof write.body.idempotencyKey === 'string' && write.body.idempotencyKey ? write.body.idempotencyKey : newIdempotencyKey('mobile');
-  const body = { ...write.body, idempotencyKey };
-
-  if (!API_CONFIG.configured) {
-    await enqueue({ action: write.action, call: write.call, args: write.args, body, idempotencyKey });
-    return { queued: true, idempotencyKey };
-  }
-
+export async function writeOffline<T>(write: PendingWrite): Promise<{ queued: boolean; result?: T; idempotencyKey: string }> {
   try {
-    const result = await send();
-    await invalidateAfterWrite(write.action);
-    return { queued: false, result, idempotencyKey };
+    const outcome = await runWrite<T>(write, {
+      configured: API_CONFIG.configured,
+      makeKey: () => newIdempotencyKey('mobile'),
+      enqueue: async (entry) => {
+        await enqueue({ ...entry, action: write.action, idempotencyKey: entry.body.idempotencyKey });
+      },
+      send: async (entry) => sendWrite(entry) as Promise<T>,
+      isConnectivityFailure,
+    });
+    if (!outcome.queued) await invalidateAfterWrite(write.action);
+    return outcome;
   } catch (error) {
-    if (isConnectivityFailure(error)) {
-      await enqueue({ action: write.action, call: write.call, args: write.args, body, idempotencyKey });
-      return { queued: true, idempotencyKey };
-    }
     throw toOfflineError(error);
   }
 }
@@ -189,34 +179,20 @@ export async function writeOffline<T>(write: PendingWrite, send: () => Promise<T
  */
 export async function flushQueue(): Promise<{ sent: number; failed: number; remaining: number }> {
   const pending = await listQueued();
-  let sent = 0;
-  let failed = 0;
-
-  for (const item of pending) {
-    await markAttempt(item.id);
-    let code: string | null = null;
-    try {
-      await sendQueued(item);
-    } catch (error) {
-      code = isConnectivityFailure(error) ? 'offline' : isFinanceApiError(error) ? error.code : 'unknown';
-    }
-
-    const decision = decideDrain(code);
-    if (decision === 'halt') {
-      await markFailed(item.id, 'offline');
-      break;
-    }
-    await markFailed(item.id, code ?? 'none');
-    await remove(item.id);
-    if (decision === 'dropped') {
-      failed += 1;
-      continue;
-    }
-    await invalidateAfterWrite(item.action);
-    sent += 1;
-  }
-
+  const { sent, failed } = await drainQueued(pending, {
+    send: sendQueued,
+    decide: decideDrain,
+    markAttempt,
+    markFailed,
+    remove,
+    invalidate: invalidateAfterWrite,
+    isConnectivityFailure,
+  });
   return { sent, failed, remaining: (await listQueued()).length };
+}
+
+async function sendWrite(write: QueueableWrite): Promise<unknown> {
+  return invokeClient(write.call, write.args);
 }
 
 /**
@@ -225,14 +201,23 @@ export async function flushQueue(): Promise<{ sent: number; failed: number; rema
  * replay of a write it has already applied.
  */
 async function sendQueued(item: QueuedRow): Promise<unknown> {
-  const path = item.call.split('.');
+  const args = item.args.map((arg) => (arg !== null && typeof arg === 'object' ? JSON.parse(JSON.stringify(arg)) : arg));
+  const bodyIndex = args.findLastIndex((arg) => arg !== null && typeof arg === 'object' && !Array.isArray(arg));
+  if (bodyIndex >= 0) {
+    args[bodyIndex] = { ...(args[bodyIndex] as Record<string, unknown>), ...item.body, idempotencyKey: item.idempotencyKey };
+  } else {
+    args.push({ ...item.body, idempotencyKey: item.idempotencyKey });
+  }
+  return invokeClient(item.call, args);
+}
+
+async function invokeClient(call: string, args: unknown[]): Promise<unknown> {
+  const path = call.split('.');
   const [resourceName, operation] = path;
-  if (!resourceName || !operation) throw new OfflineError('invalid_action', `Malformed queued call "${item.call}".`);
+  if (!resourceName || !operation) throw new OfflineError('invalid_action', `Malformed queued call "${call}".`);
   const resource = (finance as unknown as Record<string, Record<string, (...args: unknown[]) => Promise<unknown>> | undefined>)[resourceName];
   const handler = resource?.[operation];
-  if (typeof handler !== 'function') throw new OfflineError('invalid_action', `No client method for ${item.call}.`);
-  // Arguments were serialised at submit time; restore the plain objects.
-  const args = item.args.map((arg) => (arg !== null && typeof arg === 'object' ? JSON.parse(JSON.stringify(arg)) : arg));
+  if (typeof handler !== 'function') throw new OfflineError('invalid_action', `No client method for ${call}.`);
   return handler(...args);
 }
 

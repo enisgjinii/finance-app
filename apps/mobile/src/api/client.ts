@@ -14,7 +14,7 @@ import { createGatewayTransport, type TransportConfig } from '@finance/sheets-cl
 import * as SecureStore from 'expo-secure-store';
 import { API_CONFIG, apiUrl } from './config.ts';
 
-/** Keystore key for the session cookie issued by `/api/auth/session`. */
+/** Keystore key for the native bearer session issued by `/api/auth/session`. */
 export const SESSION_STORE_KEY = 'finance.session.bearer';
 
 /** 20s: a mobile network is slower, and the gateway fans out to Apps Script. */
@@ -29,22 +29,50 @@ export class MobileAuthError extends Error {
   }
 }
 
-/** Persist the session cookie so the next launch is still signed in. */
-export const saveSessionCookie = async (cookie: string): Promise<void> => {
-  await SecureStore.setItemAsync(SESSION_STORE_KEY, cookie, {
+export type NativeSession = {
+  token: string;
+  purpose: 'native';
+  expiresAt: number;
+};
+
+const isNativeSession = (value: unknown): value is NativeSession => {
+  if (value === null || typeof value !== 'object') return false;
+  const session = value as Partial<NativeSession>;
+  return typeof session.token === 'string' && session.token.length > 0 && session.purpose === 'native' && typeof session.expiresAt === 'number';
+};
+
+const expired = (session: NativeSession, now = Date.now()): boolean => session.expiresAt <= now;
+
+/** Persist the native bearer session so the next launch is still signed in. */
+export const saveNativeSession = async (session: NativeSession): Promise<void> => {
+  if (expired(session)) throw new MobileAuthError('session_expired', 'The gateway issued an expired native session.');
+  await SecureStore.setItemAsync(SESSION_STORE_KEY, JSON.stringify(session), {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
 };
 
-export const readSessionCookie = async (): Promise<string | null> => {
+export const readNativeSession = async (): Promise<NativeSession | null> => {
   try {
-    return await SecureStore.getItemAsync(SESSION_STORE_KEY);
+    const raw = await SecureStore.getItemAsync(SESSION_STORE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isNativeSession(parsed)) {
+      await clearSessionCookie();
+      return null;
+    }
+    if (expired(parsed)) {
+      await clearSessionCookie();
+      return null;
+    }
+    return parsed;
   } catch {
     // A locked or unavailable keystore must not crash the app; the request
     // simply goes out unauthenticated and the gateway answers 401.
     return null;
   }
 };
+
+export const readSessionCookie = async (): Promise<string | null> => (await readNativeSession())?.token ?? null;
 
 export const clearSessionCookie = async (): Promise<void> => {
   try {
@@ -59,8 +87,6 @@ export const clearSessionCookie = async (): Promise<void> => {
  * injected by hand. Only the `name=value` pair is stored — never the `HttpOnly`,
  * `Secure` or `Path` attributes, which belong to the browser's cookie store.
  */
-const cookiePair = (setCookie: string): string => setCookie.split(';')[0]?.trim() ?? '';
-
 export function createMobileTransport(): TransportConfig {
   return {
     baseUrl: API_CONFIG.baseUrl,
@@ -69,17 +95,11 @@ export function createMobileTransport(): TransportConfig {
       if (!API_CONFIG.configured) {
         throw new MobileAuthError('config_missing', API_CONFIG.problem ?? 'The API URL is not configured.');
       }
-      const cookie = await readSessionCookie();
+      const token = await readSessionCookie();
       const headers = new Headers(init.headers);
-      if (cookie) headers.set('Authorization', `Bearer ${cookie}`);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
 
       const response = await fetch(input, { ...init, headers, credentials: 'omit' });
-
-      const setCookie = response.headers.get('set-cookie');
-      if (setCookie) {
-        const pair = cookiePair(setCookie);
-        if (pair) await saveSessionCookie(pair);
-      }
       return response;
     },
   };

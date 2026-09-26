@@ -6,7 +6,8 @@ import { useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/en';
 import { Select } from './Select';
 import { useAccounts } from '../../hooks/queries';
-import { newIdempotencyKey, useCreateTransaction, useUpdateTransaction, type CreateTransactionVars } from '../../hooks/mutations';
+import { useCreateTransaction, useUpdateTransaction, type CreateTransactionVars } from '../../hooks/mutations';
+import { newIdempotencyKey, versionGuard } from '../../lib/writeGuards';
 import type { Transaction } from '../../lib/types';
 
 const SCOPES: { value: Scope; labelKey: MessageKey }[] = [
@@ -193,7 +194,7 @@ export function TransactionEditor({
         const updated = await update.mutateAsync({
           id: editing.id,
           ...base,
-          expectedSyncVersion: editing.syncVersion,
+          ...versionGuard(editing),
         });
         onSaved?.(updated);
       } else {

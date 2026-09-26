@@ -68,6 +68,7 @@ var WRITE_ACTIONS = {
 };
 
 var WRITE_DISABLED_SCRIPT_PROPERTY = 'WRITES_DISABLED';
+var CACHE_GENERATION_PROPERTY = 'CACHE_GENERATION';
 
 /* ─────────────────────────── app-managed sheet schema ─────────────────────────── */
 
@@ -175,9 +176,11 @@ function runWrite_(action, request) {
 
   if (action === 'setupWorkbook') return { entity: setupWorkbook_(), replayed: false };
 
+  var requestHash = idempotencyKey ? idempotencyPayloadHash_(body) : '';
+
   // Replay guard runs before the lock so a duplicate never takes the lock twice.
   if (idempotencyKey) {
-    var replay = readIdempotency_(idempotencyKey, action);
+    var replay = readIdempotency_(idempotencyKey, action, requestHash);
     if (replay) return { entity: replay, replayed: true };
   }
 
@@ -186,11 +189,11 @@ function runWrite_(action, request) {
     lock.waitLock(20000);
     // Re-check under the lock: a concurrent duplicate may have just committed.
     if (idempotencyKey) {
-      var underLock = readIdempotency_(idempotencyKey, action);
+      var underLock = readIdempotency_(idempotencyKey, action, requestHash);
       if (underLock) return { entity: underLock, replayed: true };
     }
     var outcome = applyWrite_(action, body, actor, source, requestId, idempotencyKey);
-    if (idempotencyKey) writeIdempotency_(idempotencyKey, action, outcome.id || '', outcome.entity);
+    if (idempotencyKey) writeIdempotency_(idempotencyKey, action, requestHash, outcome.id || '', outcome.entity);
     return { entity: outcome.entity, replayed: false };
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -414,7 +417,7 @@ function number_(row, header, context) {
 
 /* ─────────────────────────── idempotency ─────────────────────────── */
 
-function readIdempotency_(key, action) {
+function readIdempotency_(key, action, requestHash) {
   var context;
   try {
     context = appSheet_('IDEMPOTENCY');
@@ -432,10 +435,47 @@ function readIdempotency_(key, action) {
   }
   var storedResult = context.sheet.getRange(row, resultCol, 1, 1).getValues()[0][0];
   try {
-    return JSON.parse(String(storedResult));
+    var parsed = JSON.parse(String(storedResult));
+    if (parsed && typeof parsed === 'object' && Object.prototype.hasOwnProperty.call(parsed, 'requestHash') && Object.prototype.hasOwnProperty.call(parsed, 'entity')) {
+      if (String(parsed.requestHash || '') !== String(requestHash || '')) {
+        throw apiError_('duplicate_request', 'This idempotency key was already used for a different request payload.');
+      }
+      return parsed.entity;
+    }
+    return parsed;
   } catch (err) {
+    if (err && err.apiCode) throw err;
     return null;
   }
+}
+
+function idempotencyPayloadHash_(body) {
+  var normalized = {};
+  var keys = Object.keys(body || {}).sort();
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    if (key === 'idempotencyKey') continue;
+    normalized[key] = body[key];
+  }
+  var text = stableJson_(normalized);
+  return libHex8_(libFnv1a_(text, 2166136261)) + libHex8_(libFnv1a_(text, 16777619)) + libHex8_(libFnv1a_(text + '|2', 2654435761));
+}
+
+function stableJson_(value) {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
+  if (Object.prototype.toString.call(value) === '[object Array]') {
+    var parts = [];
+    for (var i = 0; i < value.length; i++) parts.push(stableJson_(value[i]));
+    return '[' + parts.join(',') + ']';
+  }
+  if (typeof value === 'object') {
+    var keys = Object.keys(value).sort();
+    var out = [];
+    for (var k = 0; k < keys.length; k++) out.push(JSON.stringify(keys[k]) + ':' + stableJson_(value[keys[k]]));
+    return '{' + out.join(',') + '}';
+  }
+  return JSON.stringify(String(value));
 }
 
 /** The idempotency sheet is keyed on `Key`, not on an `ID` column. */
@@ -452,7 +492,7 @@ function findKeyRow_(context, key) {
   return 0;
 }
 
-function writeIdempotency_(key, action, entityId, entity) {
+function writeIdempotency_(key, action, requestHash, entityId, entity) {
   var context;
   try {
     context = appSheet_('IDEMPOTENCY');
@@ -463,7 +503,7 @@ function writeIdempotency_(key, action, entityId, entity) {
     libSafeCell_(key),
     libSafeCell_(action),
     libSafeCell_(String(entityId || '')),
-    libSafeCell_(JSON.stringify(entity)),
+    libSafeCell_(JSON.stringify({ requestHash: requestHash || '', entity: entity })),
     new Date(nowMs_())
   ]);
 }
@@ -564,16 +604,17 @@ function setupWorkbook_() {
 }
 
 function cacheBump_() {
-  // Any structural change invalidates every cached read.
+  // Persistent generation, not a module-local counter: Apps Script may serve
+  // reads and writes from different VM instances sharing the same ScriptCache.
   try {
-    CacheService.getScriptCache().removeAll(['get']);
+    var props = PropertiesService.getScriptProperties();
+    var next = Number(props.getProperty(CACHE_GENERATION_PROPERTY) || 0) + 1;
+    props.setProperty(CACHE_GENERATION_PROPERTY, String(next));
+    cacheGeneration_ = 'g' + next;
   } catch (err) {
-    // Best effort.
+    cacheBumpCount_ += 1;
+    cacheGeneration_ = 'local' + cacheBumpCount_;
   }
-  // Monotonic counter, never a timestamp: two bumps in the same millisecond
-  // would otherwise share a generation and serve stale data after a write.
-  cacheBumpCount_ += 1;
-  cacheGeneration_ = 'r' + cacheBumpCount_;
 }
 
 /* ─────────────────────────── transactions ─────────────────────────── */
@@ -850,7 +891,9 @@ function detachReceipt_(body, actor, source, requestId, idempotencyKey) {
 
 /** Optimistic concurrency. A stale client must never silently overwrite. */
 function assertVersion_(expected, actual) {
-  if (expected === undefined || expected === null || expected === '') return;
+  if (expected === undefined || expected === null || expected === '') {
+    throw apiError_('validation_failed', 'expectedSyncVersion is required for this mutation.');
+  }
   if (Number(expected) !== Number(actual)) {
     throw apiError_('version_conflict', 'This record has changed since it was loaded.');
   }
@@ -1197,10 +1240,7 @@ function cancelPendingPayment_(body, actor, source, requestId, idempotencyKey) {
   if (!found) throw apiError_('not_found', 'Only app-created pending payments can be cancelled.');
   var context = found.context;
   var current = readAppPending_(id);
-  // No expectedSyncVersion check here, and deliberately so: a cancel writes only
-  // the status, a timestamp and an appended note — never an amount — so there is
-  // no field a concurrent edit could have changed that this would overwrite. The
-  // status guards below are the real precondition.
+  assertVersion_(body.expectedSyncVersion, current.syncVersion, current);
   if (current.status === 'cancelled') return { id: id, entity: current };
   if (current.status === 'paid') throw apiError_('validation_failed', 'A settled payment cannot be cancelled. Void the linked transaction instead.');
   updateRow_(context, found.rowNumber, {
@@ -1458,9 +1498,7 @@ function closeDebt_(body, actor, source, requestId, idempotencyKey) {
   if (!found) throw apiError_('not_found', 'Only app-created debts can be closed.');
   var context = found.context;
   var current = readAppDebt_(id);
-  // No expectedSyncVersion check: a close writes only the status and a timestamp.
-  // The remaining balance is the precondition that matters, and it is re-read
-  // here under the lock, so a concurrent payment cannot be closed over.
+  assertVersion_(body.expectedSyncVersion, current.syncVersion, current);
   if (current.remainingAmountCents > 0) throw apiError_('validation_failed', 'Record the final payment before closing this debt.');
   if (current.status === 'closed') return { id: id, entity: current };
   updateRow_(context, found.rowNumber, { Statusi: 'closed', SyncVersion: current.syncVersion + 1, PerditesuarMe: new Date(nowMs_()), Actori: actor });
@@ -1574,6 +1612,8 @@ function getBudget_() {
 
 function updateBudget_(body, actor, source, requestId, idempotencyKey) {
   var sheet = getSheet_(BUDGET_SHEET);
+  var current = getBudget_();
+  assertVersion_(body.expectedSyncVersion, current.syncVersion || 1, current);
   var scanned = readBudgetCategoryRows_(sheet);
   var limits = body.categoryLimits && typeof body.categoryLimits === 'object' ? body.categoryLimits : null;
   if (limits) {
@@ -1616,15 +1656,19 @@ function getCarGoal_() {
     targetCents: libToCents_(Math.abs(libParseAmount_(raw[0][1], display[0][1]) || 0)),
     currentCents: libToCents_(Math.abs(libParseAmount_(raw[2][1], display[2][1]) || 0)),
     minimumMonthlyCents: libToCents_(Math.abs(libParseAmount_(raw[4][1], display[4][1]) || 0)),
-    projectedDate: libNormalizeDate_(raw[5][1], display[5][1]) || undefined
+    projectedDate: libNormalizeDate_(raw[5][1], display[5][1]) || undefined,
+    syncVersion: Number(PropertiesService.getScriptProperties().getProperty('CAR_GOAL_SYNC_VERSION') || 1)
   };
 }
 
 /** Row 17 col B = target, row 21 col B = minimum monthly. Verified cells only. */
 function updateCarGoal_(body, actor, source, requestId, idempotencyKey) {
   var sheet = getSheet_(BUDGET_SHEET);
+  var current = getCarGoal_();
+  assertVersion_(body.expectedSyncVersion, current.syncVersion || 1, current);
   if (body.targetCents !== undefined) sheet.getRange(17, 2).setValue(libFromCents_(libClampCents_(body.targetCents)));
   if (body.minimumMonthlyCents !== undefined) sheet.getRange(21, 2).setValue(libFromCents_(libClampCents_(body.minimumMonthlyCents)));
+  PropertiesService.getScriptProperties().setProperty('CAR_GOAL_SYNC_VERSION', String((Number(current.syncVersion) || 1) + 1));
   audit_({ entityType: 'carGoal', entityId: 'car-goal', action: 'update', actor: actor, source: source, requestId: requestId, idempotencyKey: idempotencyKey });
   cacheBump_();
   return { entity: getCarGoal_() };
@@ -1779,12 +1823,13 @@ function updateSettings_(body, actor, source, requestId, idempotencyKey) {
   var keys = Object.keys(patch);
   if (!keys.length) throw apiError_('validation_failed', 'No settings were provided.');
   var context = appSheet_('SETTINGS');
+  var current = getSettings_();
+  assertVersion_(body.expectedSyncVersion, current.syncVersion || 1, current);
   var existing = {};
   var rows = readRows_(context);
   for (var i = 0; i < rows.length; i++) {
     existing[text_(rows[i], 'Key', context)] = { row: i + 2, value: text_(rows[i], 'Value', context), version: Number(cellRaw(rows[i], 'SyncVersion', context)) || 1 };
   }
-  var current = getSettings_();
   var nextVersion = (Number(current.syncVersion) || 1) + 1;
   var now = new Date(nowMs_());
   for (var k = 0; k < keys.length; k++) {
@@ -2159,9 +2204,7 @@ function cancelInvoice_(body, actor, source, requestId, idempotencyKey) {
   var found = findInvoiceRow_(id);
   if (!found) throw apiError_('not_found', 'Only app-created invoices can be cancelled.');
   var current = readAppInvoice_(id);
-  // No expectedSyncVersion check: a cancel writes only the status, a timestamp and
-  // an appended note. The recorded payments are the precondition that matters and
-  // are re-read under the lock, so a concurrent payment cannot be cancelled over.
+  assertVersion_(body.expectedSyncVersion, current.syncVersion, current);
   if (current.status === 'cancelled') return { id: id, entity: current };
   if (current.amountPaidCents > 0) throw apiError_('validation_failed', 'An invoice with recorded payments cannot be cancelled.');
   updateRow_(found.context, found.rowNumber, {
@@ -2620,7 +2663,7 @@ var cacheBumpCount_ = 0;
 /** 60s response cache. Writes call cacheBump_(), which changes the key space. */
 function cacheGet_(key) {
   try {
-    var hit = CacheService.getScriptCache().get('g' + cacheGeneration_ + ':' + key);
+    var hit = CacheService.getScriptCache().get(currentCacheGeneration_() + ':' + key);
     return hit === null ? undefined : JSON.parse(hit);
   } catch (err) {
     return undefined;
@@ -2630,8 +2673,17 @@ function cacheGet_(key) {
 function cachePut_(key, value) {
   try {
     var encoded = JSON.stringify(value);
-    if (encoded.length < 95000) CacheService.getScriptCache().put('g' + cacheGeneration_ + ':' + key, encoded, 60);
+    if (encoded.length < 95000) CacheService.getScriptCache().put(currentCacheGeneration_() + ':' + key, encoded, 60);
   } catch (err) {
     // Cache is best-effort; never fail a request over it.
   }
+}
+
+function currentCacheGeneration_() {
+  try {
+    cacheGeneration_ = 'g' + String(PropertiesService.getScriptProperties().getProperty(CACHE_GENERATION_PROPERTY) || 0);
+  } catch (err) {
+    cacheGeneration_ = 'g' + String(cacheGeneration_ || 0);
+  }
+  return cacheGeneration_;
 }

@@ -7,6 +7,8 @@ export type SessionPayload = {
   /** Epoch seconds. */
   exp: number;
   dev?: boolean;
+  /** Native bearer sessions are not interchangeable with browser cookies. */
+  purpose?: 'native';
   /** Only present on MCP-issued sessions: the scopes the bearer token holds. */
   scopes?: string[];
 };
@@ -26,7 +28,10 @@ export function createSessionToken(payload: SessionPayload, secret: string): str
 }
 
 export function verifySessionToken(token: string, secret: string, now: number = Date.now()): SessionPayload | null {
-  const [body, signature] = String(token ?? '').split('.');
+  if (token.length > 8192) return null;
+  const parts = String(token ?? '').split('.');
+  if (parts.length !== 2) return null;
+  const [body, signature] = parts;
   if (!body || !signature) return null;
   const expected = sign(body, secret);
   const a = Buffer.from(expected, 'utf8');
@@ -34,8 +39,10 @@ export function verifySessionToken(token: string, secret: string, now: number = 
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
     const payload = JSON.parse(unb64url(body)) as SessionPayload;
-    if (typeof payload.exp !== 'number' || payload.exp * 1000 <= now) return null;
-    if (typeof payload.email !== 'string' || typeof payload.sub !== 'string') return null;
+    if (!payload || !Number.isSafeInteger(payload.exp) || payload.exp * 1000 <= now) return null;
+    if (typeof payload.email !== 'string' || !payload.email || typeof payload.sub !== 'string' || !payload.sub) return null;
+    if (payload.purpose !== undefined && payload.purpose !== 'native') return null;
+    if (payload.scopes !== undefined && (!Array.isArray(payload.scopes) || !payload.scopes.every((scope) => typeof scope === 'string'))) return null;
     return payload;
   } catch {
     return null;

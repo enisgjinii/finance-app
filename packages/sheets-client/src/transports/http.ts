@@ -33,6 +33,36 @@ export const WRITE_PATHS: Record<string, string> = {
   'workbook:setup': '/api/finance/workbook/setup',
 };
 
+/** HTTP verb for each write action. Must mirror api/_lib/handler.ts routes. */
+export const WRITE_METHODS: Record<string, 'POST' | 'PATCH' | 'DELETE'> = {
+  'transactions:create': 'POST',
+  'transactions:update': 'PATCH',
+  'transactions:void': 'POST',
+  'transactions:attach': 'POST',
+  'transactions:detach': 'DELETE',
+  'pending:create': 'POST',
+  'pending:update': 'PATCH',
+  'pending:mark-paid': 'POST',
+  'pending:cancel': 'POST',
+  'debts:create': 'POST',
+  'debts:update': 'PATCH',
+  'debts:payment': 'POST',
+  'debts:close': 'POST',
+  'budget:update': 'PATCH',
+  'car-goal:update': 'PATCH',
+  'clients:create': 'POST',
+  'clients:update': 'PATCH',
+  'invoices:create': 'POST',
+  'invoices:update': 'PATCH',
+  'invoices:payment': 'POST',
+  'invoices:cancel': 'POST',
+  'invoices:duplicate': 'POST',
+  'recurring:create': 'POST',
+  'recurring:update': 'PATCH',
+  'settings:update': 'PATCH',
+  'workbook:setup': 'POST',
+};
+
 const pathFor = (action: string, entityId?: string): string => {
   const template = WRITE_PATHS[action];
   if (!template) throw new FinanceApiError('invalid_action', `No gateway route for write action "${action}".`);
@@ -101,6 +131,7 @@ export function createGatewayTransport(config: TransportConfig = {}): Transport 
 
     const requestId = response.headers.get('x-request-id') ?? undefined;
     config.onRequestId?.(requestId);
+    const stale = response.headers.get('x-finance-stale') === '1';
 
     let payload: unknown;
     const text = await response.text();
@@ -117,6 +148,12 @@ export function createGatewayTransport(config: TransportConfig = {}): Transport 
         response.status,
       );
     }
+    if (stale) {
+      throw new FinanceApiError('sheet_unavailable', 'The finance service returned stale cached data instead of a fresh Sheet read.', {
+        status: 502,
+        requestId,
+      });
+    }
     return payload;
   };
 
@@ -128,7 +165,7 @@ export function createGatewayTransport(config: TransportConfig = {}): Transport 
     write(action, body) {
       const entityId = typeof body.id === 'string' ? body.id : undefined;
       return send(pathFor(action, entityId), {
-        method: 'POST',
+        method: WRITE_METHODS[action] ?? 'POST',
         headers: { 'Content-Type': 'application/json', ...(body.idempotencyKey ? { 'Idempotency-Key': String(body.idempotencyKey) } : {}) },
         body: JSON.stringify(body),
       });

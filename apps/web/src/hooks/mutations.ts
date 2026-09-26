@@ -4,6 +4,7 @@ import { getFinanceApi } from '../services/financeApi';
 import { useToast } from './useToast';
 import { describeError } from '../lib/describeError';
 import { useI18n } from '../i18n';
+import { newIdempotencyKey } from '../lib/writeGuards';
 import {
   afterBudgetWrite,
   afterDebtWrite,
@@ -123,9 +124,9 @@ export const useVoidTransaction = () => {
 
 export const useDuplicateTransaction = () => {
   const { t } = useI18n();
-  return useFinanceMutation<{ source: Transaction }, Transaction>({
+  return useFinanceMutation<WriteGuards & { source: Transaction }, Transaction>({
     invalidates: afterTransactionWrite,
-    mutationFn: ({ source }) =>
+    mutationFn: ({ source, idempotencyKey }) =>
       getFinanceApi().transactions.create({
         type: source.type,
         amountCents: Math.round(source.amount * 100),
@@ -142,6 +143,7 @@ export const useDuplicateTransaction = () => {
         destinationAmountCents: source.destinationAmount === undefined ? undefined : Math.round(source.destinationAmount * 100),
         destinationCurrency: source.destinationCurrency,
         appliedRate: source.appliedRate,
+        idempotencyKey,
       }),
     successMessage: () => t('toast.txDuplicated'),
   });
@@ -184,7 +186,12 @@ export const useAttachReceipt = () => {
   const { t } = useI18n();
   return useFinanceMutation<AttachmentVars, Transaction>({
     invalidates: afterTransactionWrite,
-    mutationFn: (vars) => getFinanceApi().transactions.attachReceipt(vars.id, { fileId: vars.fileId }),
+    mutationFn: (vars) =>
+      getFinanceApi().transactions.attachReceipt(vars.id, {
+        fileId: vars.fileId,
+        expectedSyncVersion: vars.expectedSyncVersion,
+        idempotencyKey: vars.idempotencyKey,
+      }),
     successMessage: () => t('toast.receiptAttached'),
   });
 };
@@ -193,7 +200,7 @@ export const useDetachReceipt = () => {
   const { t } = useI18n();
   return useFinanceMutation<WriteGuards & { id: string }, Transaction>({
     invalidates: afterTransactionWrite,
-    mutationFn: (vars) => getFinanceApi().transactions.detachReceipt(vars.id),
+    mutationFn: (vars) => getFinanceApi().transactions.detachReceipt(vars.id, vars),
     successMessage: () => t('toast.receiptDetached'),
   });
 };
@@ -282,7 +289,7 @@ export const useCloseDebt = () => {
   const { t } = useI18n();
   return useFinanceMutation<WriteGuards & { id: string }, Debt>({
     invalidates: afterDebtWrite,
-    mutationFn: (vars) => getFinanceApi().debts.close(vars.id),
+    mutationFn: (vars) => getFinanceApi().debts.close(vars.id, vars),
     successMessage: () => t('toast.debtClosed'),
   });
 };
@@ -371,7 +378,7 @@ export const useDuplicateInvoice = () => {
   const { t } = useI18n();
   return useFinanceMutation<WriteGuards & { id: string }, Invoice>({
     invalidates: afterInvoiceWrite,
-    mutationFn: (vars) => getFinanceApi().invoices.duplicate(vars.id),
+    mutationFn: (vars) => getFinanceApi().invoices.duplicate(vars.id, vars),
     successMessage: (entity) => t('toast.invoiceDuplicated', { number: entity.invoiceNumber }),
   });
 };
@@ -395,7 +402,4 @@ export const useUpdateSettings = () => {
  * record. Components mint a key when the form opens and hold it for that form's
  * lifetime; a new intent means a new key.
  */
-export const newIdempotencyKey = (scope: string): string => {
-  const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-  return `${scope}:${random}`.replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 128);
-};
+export { newIdempotencyKey };

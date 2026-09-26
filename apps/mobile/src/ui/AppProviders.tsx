@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { openDatabase, oldestSyncStamp } from '../storage/cache';
 import { queueSize } from '../storage/queue';
 import { flushQueue } from '../sync/offline';
-import { clearSessionCookie, readSessionCookie, requireApiUrl } from '../api/client';
+import { clearSessionCookie, readNativeSession, requireApiUrl, saveNativeSession, type NativeSession } from '../api/client';
 import { biometricCapability, requireOwner, type BiometricState } from '../auth/biometrics';
+import { signOutGoogle } from '../auth/google';
 
 /**
  * App-wide state that is not server data: connectivity, the write queue, the
@@ -25,7 +26,7 @@ type AppState = {
   /** Last error from a queue flush, for a persistent banner. */
   queueError: string | null;
   refreshQueue: () => Promise<void>;
-  signIn: (cookie: string) => Promise<void>;
+  signIn: (idToken: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -53,15 +54,15 @@ export function AppProviders({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         await openDatabase();
-        const cookie = await readSessionCookie();
+        const session = await readNativeSession();
         const capability = await biometricCapability();
         if (cancelled) return;
-        setSignedIn(Boolean(cookie));
+        setSignedIn(Boolean(session));
         setBiometrics(capability);
         // No biometrics on this device means no gate to satisfy, so the app is
         // usable; a device that *has* them stays locked until the owner proves
         // it. The capability check is what distinguishes the two.
-        if (!cookie || capability.kind !== 'ready') setUnlocked(true);
+        if (!session || capability.kind !== 'ready') setUnlocked(true);
       } catch {
         if (!cancelled) setSignedIn(false);
       } finally {
@@ -102,12 +103,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
   }, [ready, signedIn, unlocked, refreshQueue]);
 
   const signIn = useCallback(
-    async (credential: string) => {
-      const response = await fetch(requireApiUrl('/api/auth/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, client: 'native' }) });
+    async (idToken: string) => {
+      const response = await fetch(requireApiUrl('/api/auth/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: idToken, client: 'native' }) });
       if (!response.ok) throw new Error('The gateway did not accept that Google credential.');
-      const payload = (await response.json()) as { token?: string };
-      if (!payload.token) throw new Error('The gateway did not issue a native session.');
-      await (await import('../api/client')).saveSessionCookie(payload.token);
+      const payload = (await response.json()) as Partial<NativeSession>;
+      if (!payload.token || payload.purpose !== 'native' || typeof payload.expiresAt !== 'number') {
+        throw new Error('The gateway did not issue a valid native session.');
+      }
+      await saveNativeSession({ token: payload.token, purpose: 'native', expiresAt: payload.expiresAt });
       setSignedIn(true);
       setUnlocked(true);
       await refreshQueue();
@@ -122,6 +125,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
       // The local session is cleared regardless; the server cookie expires on
       // its own and the next sign-in replaces it.
     }
+    await signOutGoogle();
     await clearSessionCookie();
     setSignedIn(false);
     setUnlocked(false);

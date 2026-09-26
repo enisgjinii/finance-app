@@ -1,6 +1,6 @@
 import { gatewayError } from './types.ts';
 import type { GatewayConfig } from './config.ts';
-import { READ_ACTIONS, type WriteActionKey } from '@finance/validation';
+import { ERROR_STATUS, ErrorCodeSchema, READ_ACTIONS, type WriteActionKey } from '@finance/validation';
 
 export type FinanceSegment = keyof typeof READ_ACTIONS;
 
@@ -12,10 +12,8 @@ const WRITE_TIMEOUT_MS = 40_000;
 /**
  * The ONLY place that knows the Apps Script URL and token.
  *
- * Reads use GET (the ContentService 302 redirect is reliable for GET from any
- * HTTP client). Writes use POST with a JSON body, because a write must never be
- * a GET — a prefetch, a proxy retry or a browser address bar must not be able to
- * create a transaction. Neither URL nor token ever leaves the server.
+ * Reads and writes use POST JSON bodies. ContentService's 302 redirects are
+ * followed as GET without resending the credential-bearing body.
  */
 async function callAppsScript(
   action: string,
@@ -26,6 +24,7 @@ async function callAppsScript(
   body?: unknown,
 ): Promise<unknown> {
   const base = new URL(config.appsScriptUrl);
+  base.search = '';
   const url = base;
   // Authenticated reads and writes use the POST body; never put the token in a URL.
 
@@ -35,7 +34,8 @@ async function callAppsScript(
     signal: AbortSignal.timeout(body ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS),
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
   };
-  init.body = JSON.stringify({ action, token: config.appsScriptToken, params, ...(body as object) });
+  const safeParams = Object.fromEntries(Object.entries(params).filter(([key]) => !['action', 'token'].includes(key)));
+  init.body = JSON.stringify({ ...(body as object), action, token: config.appsScriptToken, params: safeParams });
 
   let response: Response;
   try {
@@ -53,7 +53,10 @@ async function callAppsScript(
     throw gatewayError(502, 'invalid_response', 'The Sheets API returned a non-JSON response.');
   }
 
-  const envelope = payload as { ok?: boolean; action?: string; data?: unknown; entity?: unknown; replayed?: boolean; error?: { code?: string; message?: string } };
+  if (!payload || typeof payload !== 'object' || !('ok' in payload) || typeof payload.ok !== 'boolean') {
+    throw gatewayError(502, 'invalid_response', 'The Sheets API returned an invalid envelope.');
+  }
+  const envelope = payload as { ok: boolean; action?: string; data?: unknown; entity?: unknown; replayed?: boolean; error?: { code?: string; message?: string } };
   if (envelope?.ok === false) {
     const code = String(envelope.error?.code ?? 'internal');
     if (code === 'invalid_action') {
@@ -68,10 +71,13 @@ async function callAppsScript(
         `The deployed Apps Script does not support "${action}". Redeploy google-apps-script/ (Code.gs + Lib.gs) as a new version of the Web App.`,
       );
     }
-    const status = code === 'not_found' ? 404 : code === 'validation_failed' || code === 'invalid_request' ? 400 : code === 'version_conflict' || code === 'duplicate_request' || code === 'sheet_mismatch' ? 409 : code === 'writes_disabled' ? 503 : code === 'upload_too_large' ? 413 : code === 'unsupported_file_type' ? 415 : code === 'upstream_timeout' ? 504 : code === 'sheet_unavailable' ? 502 : 500;
-    throw gatewayError(status, code, envelope.error?.message ?? 'The Sheets API rejected the request.');
+    if (code === 'unauthorized') throw gatewayError(503, 'config_missing', 'The Sheets API rejected the server credentials.');
+    const parsedCode = ErrorCodeSchema.safeParse(code);
+    const safeCode = parsedCode.success ? parsedCode.data : 'internal';
+    throw gatewayError(ERROR_STATUS[safeCode], safeCode, 'The Sheets API rejected the request.');
   }
   if (!response.ok) throw gatewayError(502, 'sheet_unavailable', `Sheets API responded with HTTP ${response.status}.`);
+  if (!(body ? 'entity' in envelope : 'data' in envelope)) throw gatewayError(502, 'invalid_response', 'The Sheets API response is missing its payload.');
   return body ? { entity: envelope.entity, replayed: envelope.replayed === true } : envelope.data;
 }
 

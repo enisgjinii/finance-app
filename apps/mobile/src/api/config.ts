@@ -8,8 +8,9 @@
  * an app binary is readable by anyone who installs it.
  */
 
-/** The only supported configuration value. */
+/** Public runtime configuration values. */
 const RAW_API_BASE_URL = process.env.EXPO_PUBLIC_FINANCE_API_URL ?? '';
+const RAW_GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
 
 /** Trailing slashes would produce `//api/...` paths. */
 const normalizeBase = (value: string): string => value.trim().replace(/\/+$/, '');
@@ -25,6 +26,13 @@ export type ApiConfig = {
   /** True when the base URL is usable for this build. */
   configured: boolean;
   /** Why it is not usable, or `null` when it is. */
+  problem: string | null;
+};
+
+export type GoogleConfig = {
+  /** OAuth web client ID. Native Google Sign-In returns an ID token for this audience. */
+  webClientId: string;
+  configured: boolean;
   problem: string | null;
 };
 
@@ -58,6 +66,27 @@ function inspect(value: string): ApiConfig {
 }
 
 export const API_CONFIG: ApiConfig = inspect(RAW_API_BASE_URL);
+
+function inspectGoogle(value: string): GoogleConfig {
+  const webClientId = value.trim();
+  if (!webClientId) {
+    return {
+      webClientId: '',
+      configured: false,
+      problem: 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is not set. Add the Google OAuth web client ID used as the native ID-token audience.',
+    };
+  }
+  if (!/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(webClientId)) {
+    return {
+      webClientId,
+      configured: false,
+      problem: 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must be a Google OAuth web client ID ending in .apps.googleusercontent.com.',
+    };
+  }
+  return { webClientId, configured: true, problem: null };
+}
+
+export const GOOGLE_CONFIG: GoogleConfig = inspectGoogle(RAW_GOOGLE_WEB_CLIENT_ID);
 
 /** Absolute URL for a gateway path, or `null` when the app is not configured. */
 export function apiUrl(path: string): string | null {

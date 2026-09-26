@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Ban, Copy, FileText, Link2, Paperclip, Pencil, X } from 'lucide-react';
 import { formatCents } from '@finance/engine';
@@ -17,6 +17,7 @@ import {
 import { TransactionEditor } from './TransactionEditor';
 import type { AuditEntryLike } from '../../lib/analytics-types';
 import type { Transaction } from '../../lib/types';
+import { newIdempotencyKey, resetIntentKey, stableIntentKey, versionGuard, type IntentKeyStore } from '../../lib/writeGuards';
 
 const TYPE_KEYS: Record<string, MessageKey> = {
   income: 'type.income',
@@ -49,9 +50,12 @@ export function TransactionDetail({ transaction, onClose }: { transaction: Trans
   const [editing, setEditing] = useState(false);
   const [confirmingVoid, setConfirmingVoid] = useState(false);
   const [voidReason, setVoidReason] = useState('');
+  const [voidKey, setVoidKey] = useState(() => newIdempotencyKey('web-tx-void'));
   const [attaching, setAttaching] = useState(false);
   const [driveInput, setDriveInput] = useState('');
   const [receiptError, setReceiptError] = useState<string | null>(null);
+  const intentKeys = useRef<IntentKeyStore>({});
+  const attachKey = useRef<{ fileId: string; key: string } | null>(null);
 
   const voidTx = useVoidTransaction();
   const duplicate = useDuplicateTransaction();
@@ -78,8 +82,10 @@ export function TransactionDetail({ transaction, onClose }: { transaction: Trans
     try {
       // Only the id is sent. Drive resolves the name, MIME type and size, so a
       // forged `mimeType` cannot land in the ledger.
-      await attach.mutateAsync({ id: transaction.id, fileId, expectedSyncVersion: transaction.syncVersion });
+      if (attachKey.current?.fileId !== fileId) attachKey.current = { fileId, key: newIdempotencyKey('web-receipt-attach') };
+      await attach.mutateAsync({ id: transaction.id, fileId, ...versionGuard(transaction), idempotencyKey: attachKey.current.key });
       setDriveInput('');
+      attachKey.current = null;
     } catch {
       // The mutation hook already reported the typed error.
     } finally {
@@ -175,7 +181,20 @@ export function TransactionDetail({ transaction, onClose }: { transaction: Trans
                   ({transaction.attachment.mimeType}, {Math.round(transaction.attachment.size / 1024)} KB)
                 </span>
                 {editable && (
-                  <button type="button" className="link" onClick={() => void detach.mutateAsync({ id: transaction.id, expectedSyncVersion: transaction.syncVersion })}>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() =>
+                      void detach
+                        .mutateAsync({
+                          id: transaction.id,
+                          ...versionGuard(transaction),
+                          idempotencyKey: stableIntentKey(intentKeys.current, 'web-receipt-detach', transaction.id),
+                        })
+                        .then(() => resetIntentKey(intentKeys.current, 'web-receipt-detach', transaction.id))
+                        .catch(() => undefined)
+                    }
+                  >
                     {t('detail.detachReceipt')}
                   </button>
                 )}
@@ -207,8 +226,11 @@ export function TransactionDetail({ transaction, onClose }: { transaction: Trans
                     disabled={voidTx.isPending}
                     onClick={() => {
                       void voidTx
-                        .mutateAsync({ id: transaction.id, reason: voidReason.trim() || undefined, expectedSyncVersion: transaction.syncVersion })
-                        .then(() => setConfirmingVoid(false))
+                        .mutateAsync({ id: transaction.id, reason: voidReason.trim() || undefined, ...versionGuard(transaction), idempotencyKey: voidKey })
+                        .then(() => {
+                          setConfirmingVoid(false);
+                          setVoidKey(newIdempotencyKey('web-tx-void'));
+                        })
                         .catch(() => undefined);
                     }}
                   >
@@ -245,10 +267,30 @@ export function TransactionDetail({ transaction, onClose }: { transaction: Trans
                   <button type="button" className="outline" onClick={() => setEditing(true)}>
                     <Pencil size={14} /> {t('detail.edit')}
                   </button>
-                  <button type="button" className="outline" disabled={duplicate.isPending || update.isPending} onClick={() => void duplicate.mutateAsync({ source: transaction })}>
+                  <button
+                    type="button"
+                    className="outline"
+                    disabled={duplicate.isPending || update.isPending}
+                    onClick={() =>
+                      void duplicate
+                        .mutateAsync({
+                          source: transaction,
+                          idempotencyKey: stableIntentKey(intentKeys.current, 'web-tx-duplicate', transaction.id),
+                        })
+                        .then(() => resetIntentKey(intentKeys.current, 'web-tx-duplicate', transaction.id))
+                        .catch(() => undefined)
+                    }
+                  >
                     <Copy size={14} /> {t('detail.duplicate')}
                   </button>
-                  <button type="button" className="danger" onClick={() => setConfirmingVoid(true)}>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      setVoidKey(newIdempotencyKey('web-tx-void'));
+                      setConfirmingVoid(true);
+                    }}
+                  >
                     <Ban size={14} /> {t('detail.void')}
                   </button>
                 </>

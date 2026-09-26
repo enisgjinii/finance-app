@@ -12,10 +12,11 @@
  *   VITE_DATA_SOURCE=mock npm run dev:web -- --port 5199
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import * as playwright from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:5199';
 const PORT = 9333;
@@ -23,20 +24,8 @@ const PORT = 9333;
 const REQUIRE_BROWSER = process.env.CI === 'true' || process.argv.includes('--require-browser');
 
 function findChrome() {
-  const cache = join(homedir(), 'Library/Caches/ms-playwright');
-  if (!existsSync(cache)) return null;
-  for (const build of readdirSync(cache)) {
-    if (!build.startsWith('chromium-')) continue;
-    for (const relative of [
-      'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-      'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
-      'chrome-linux/chrome',
-    ]) {
-      const candidate = join(cache, build, relative);
-      if (existsSync(candidate)) return candidate;
-    }
-  }
-  return null;
+  const chromePath = playwright.chromium.executablePath();
+  return existsSync(chromePath) ? chromePath : null;
 }
 
 /** Minimal CDP client: one socket, request ids, and an event listener. */
