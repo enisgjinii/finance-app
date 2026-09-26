@@ -15,7 +15,7 @@ import * as SecureStore from 'expo-secure-store';
 import { API_CONFIG, apiUrl } from './config.ts';
 
 /** Keystore key for the session cookie issued by `/api/auth/session`. */
-export const SESSION_STORE_KEY = 'finance.session.cookie';
+export const SESSION_STORE_KEY = 'finance.session.bearer';
 
 /** 20s: a mobile network is slower, and the gateway fans out to Apps Script. */
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -71,7 +71,7 @@ export function createMobileTransport(): TransportConfig {
       }
       const cookie = await readSessionCookie();
       const headers = new Headers(init.headers);
-      if (cookie) headers.set('Cookie', cookie);
+      if (cookie) headers.set('Authorization', `Bearer ${cookie}`);
 
       const response = await fetch(input, { ...init, headers, credentials: 'omit' });
 

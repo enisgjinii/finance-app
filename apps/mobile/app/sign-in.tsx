@@ -9,24 +9,21 @@ import { layout, palette, type } from '../src/ui/primitives';
 /**
  * Sign in.
  *
- * The session cookie is issued by the gateway after a Google credential
- * exchange. This screen does not hold a password, a token or an Apps Script
- * secret: the owner pastes the session cookie obtained from the web app on the
- * same account, and the gateway is the only thing that decides whether it is
- * valid. The cookie goes straight into the device keystore.
+ * The gateway exchanges a Google ID token for a native bearer session. The
+ * resulting session is stored only in the device keystore.
  */
 export default function SignIn() {
   const insets = useSafeAreaInsets();
   const { signIn } = useApp();
-  const [cookie, setCookie] = useState('');
+  const [credential, setCredential] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     setError(null);
-    const value = cookie.trim();
+    const value = credential.trim();
     if (!value) {
-      setError('Paste the session cookie from the web app.');
+      setError('Enter a Google ID token.');
       return;
     }
     setBusy(true);
@@ -35,7 +32,7 @@ export default function SignIn() {
       const pair = value.includes('=') ? value.split(';')[0]!.trim() : value;
       await signIn(pair);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The gateway did not accept that session.');
+        setError(failure instanceof Error ? failure.message : 'The gateway did not accept that Google credential.');
     } finally {
       setBusy(false);
     }
@@ -61,22 +58,22 @@ export default function SignIn() {
       <Text style={type.label}>Owner session</Text>
       <Text style={type.h1}>Sign in</Text>
       <Text style={[type.body, styles.paragraph]}>
-        This app holds no password of its own. Sign in on the web app with your Google account, then copy the session cookie it
-        uses. The cookie is stored in the device keystore and sent only to {API_CONFIG.baseUrl}.
+        Sign in with Google through the native client flow and submit the resulting ID token. The app exchanges it for a
+        native session, stored in the device keystore and sent only to {API_CONFIG.baseUrl}.
       </Text>
 
       <View style={styles.card}>
-        <Text style={type.label}>Session cookie</Text>
+        <Text style={type.label}>Google ID token</Text>
         <TextInput
-          value={cookie}
-          onChangeText={setCookie}
-          placeholder="finance_session=…"
+          value={credential}
+          onChangeText={setCredential}
+          placeholder="eyJ…"
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry
           multiline
           style={styles.input}
-          accessibilityLabel="Session cookie"
+          accessibilityLabel="Google ID token"
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Pressable

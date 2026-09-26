@@ -7,7 +7,7 @@ a screen**.
 ```text
 app/*.tsx screens  →  src/sync/offline.ts  →  @finance/sheets-client  →  /api/finance/*
                               │  ▲                                        ▲
-              SQLite snapshot │  │ write queue                    httpOnly session cookie
+              SQLite snapshot │  │ write queue                    native bearer session
               (instant paint) └──┘ (offline writes)               stored in expo-secure-store
 ```
 
@@ -38,24 +38,21 @@ and typechecked, so adding a write screen is a UI task, not a data-layer one.
 ## Authentication
 
 The gateway owns authentication. `POST /api/auth/session` exchanges a Google
-credential for an `httpOnly` session cookie; the app never sees a password, an
-Apps Script URL, or a token.
+credential for a native signed bearer session when `client: "native"` is
+supplied; the app never sees a password, an Apps Script URL, or an Apps Script
+token.
 
-**The current sign-in screen takes the session cookie from the web app.** That is
-honest and it works, but it is not the intended end state: a production build
-should run the Google Identity Services flow in an in-app browser
-(`expo-auth-session` + `expo-web-browser`) and post the credential itself, so the
-owner never copies a cookie by hand. That is the one deliberate gap in the mobile
-app, and it needs two more dependencies rather than a rewrite.
+The sign-in screen submits the Google ID-token result to the native exchange and
+stores the resulting bearer session in `expo-secure-store`. A production build
+should connect its platform Google sign-in button to this exchange; the gateway
+accepts only the verified ID token, never a copied browser cookie.
 
 What is true today:
 
-- The cookie lives in **`expo-secure-store`**, backed by the iOS keychain and the
+- The bearer session lives in **`expo-secure-store`**, backed by the iOS keychain and the
   Android Keystore. Never AsyncStorage, never a query string, never a log line.
-- React Native has no cookie jar, so `src/api/client.ts` replays the stored cookie
-  on each request and captures a new `Set-Cookie` after sign-in. Only the
-  `name=value` pair is stored — the `HttpOnly`, `Secure` and `Path` attributes
-  belong to a browser cookie store and are discarded.
+- React Native has no cookie jar, so `src/api/client.ts` sends the stored bearer
+  session in the `Authorization` header on each request.
 - `expo-local-authentication` gates the app when the device has biometrics
   enrolled, and **fails closed**: an erroring or unavailable check leaves the app
   locked rather than skipping the check.
@@ -134,7 +131,8 @@ accumulate per currency, because there is no rate to convert between them.
 - `Debt` amounts are EUR-only. Neither `Borxhet` nor `Finance Debt v1` has a
   currency column; supporting a second currency needs a new app sheet version.
 - No create/edit screens (see above).
-- Sign-in by cookie paste rather than an in-app Google flow (see above).
+- The current sample screen accepts the ID-token result as text; production
+  packaging should connect the platform Google sign-in button to this exchange.
 - Push notifications for a drained queue are not implemented; the banner updates
   on next foreground, refresh, or app open.
 

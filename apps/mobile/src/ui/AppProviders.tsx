@@ -102,11 +102,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
   }, [ready, signedIn, unlocked, refreshQueue]);
 
   const signIn = useCallback(
-    async (cookie: string) => {
-      // Verify against the gateway before treating the session as valid, so a
-      // stale or foreign cookie cannot put the app into a half-authenticated UI.
-      const response = await fetch(requireApiUrl('/api/auth/session'), { headers: { Cookie: cookie }, credentials: 'omit' });
-      if (!response.ok) throw new Error('The gateway did not accept that session.');
+    async (credential: string) => {
+      const response = await fetch(requireApiUrl('/api/auth/session'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, client: 'native' }) });
+      if (!response.ok) throw new Error('The gateway did not accept that Google credential.');
+      const payload = (await response.json()) as { token?: string };
+      if (!payload.token) throw new Error('The gateway did not issue a native session.');
+      await (await import('../api/client')).saveSessionCookie(payload.token);
       setSignedIn(true);
       setUnlocked(true);
       await refreshQueue();
