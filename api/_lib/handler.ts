@@ -171,6 +171,16 @@ async function identify(req: GatewayRequest, config: GatewayConfig, now: number)
   const bearer = await mcpIdentity(req, config);
   if (bearer) return bearer;
 
+  // Native clients use the same signed session format as the browser, but send
+  // it as a bearer token because React Native has no browser cookie jar.
+  const nativeBearer = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (nativeBearer && config.sessionSecret) {
+    const payload = verifySessionToken(nativeBearer.trim(), config.sessionSecret, now);
+    if (payload && !payload.scopes) {
+      return { kind: 'owner', email: payload.email, sub: payload.sub, scopes: ALL_SCOPES, actor: 'owner-native' };
+    }
+  }
+
   if (config.sessionSecret) {
     const token = parseCookie(req.headers.cookie, SESSION_COOKIE);
     const payload = token ? verifySessionToken(token, config.sessionSecret, now) : null;
@@ -255,7 +265,10 @@ async function handleAuthSession(req: GatewayRequest, config: GatewayConfig, dep
       { sub: claims.sub, email: claims.email.toLowerCase(), exp: Math.floor(now / 1000) + SESSION_TTL_SECONDS },
       config.sessionSecret,
     );
-    return json(200, { authenticated: true, email: claims.email.toLowerCase(), mode: 'session' }, { 'set-cookie': sessionCookie(token, { secure }) });
+    const native = (req.body as { client?: unknown } | undefined)?.client === 'native';
+    return native
+      ? json(200, { authenticated: true, email: claims.email.toLowerCase(), mode: 'native', token })
+      : json(200, { authenticated: true, email: claims.email.toLowerCase(), mode: 'session' }, { 'set-cookie': sessionCookie(token, { secure }) });
   }
 
   if (req.method === 'DELETE') {
@@ -266,19 +279,14 @@ async function handleAuthSession(req: GatewayRequest, config: GatewayConfig, dep
 
 /* ─────────────────────────── finance reads ─────────────────────────── */
 
-const FRESH_TTL_SECONDS = 240;
 const STALE_TTL_SECONDS = 900;
 
 /** Fetch one upstream read through the cache, with a stale fallback. */
 async function cachedRead(segment: string, query: Record<string, string>, config: GatewayConfig, deps: Deps, cache: KeyValueCache): Promise<{ value: unknown; stale: boolean }> {
   const key = cacheKey(segment, query);
-  const fresh = cache.get(`fresh:${key}`);
-  if (fresh) return { value: JSON.parse(fresh), stale: false };
-
   try {
     const data = await dedup(key, () => callRead(READ_ACTIONS[segment], query, config, deps.fetchAppsScript ?? fetch));
     const encoded = JSON.stringify(data);
-    cache.put(`fresh:${key}`, encoded, FRESH_TTL_SECONDS);
     cache.put(`stale:${key}`, encoded, STALE_TTL_SECONDS);
     return { value: data, stale: false };
   } catch (err) {

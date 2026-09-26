@@ -21,30 +21,21 @@ async function callAppsScript(
   action: string,
   params: Record<string, string>,
   config: GatewayConfig,
-  method: 'GET' | 'POST',
+  method: 'POST',
   fetchImpl: typeof fetch = fetch,
   body?: unknown,
 ): Promise<unknown> {
   const base = new URL(config.appsScriptUrl);
-  const url = method === 'GET' ? base : base;
-  if (method === 'GET') {
-    url.searchParams.set('action', action);
-    url.searchParams.set('token', config.appsScriptToken);
-    for (const [key, value] of Object.entries(params)) {
-      if (key === 'action' || key === 'token') continue; // never overridable from the client
-      url.searchParams.set(key, value);
-    }
-  }
+  const url = base;
+  // Authenticated reads and writes use the POST body; never put the token in a URL.
 
   const init: RequestInit = {
     method,
     redirect: 'follow',
-    signal: AbortSignal.timeout(method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS),
-    headers: { Accept: 'application/json', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    signal: AbortSignal.timeout(body ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS),
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
   };
-  if (method === 'POST') {
-    init.body = JSON.stringify({ action, token: config.appsScriptToken, params, ...(body as object) });
-  }
+  init.body = JSON.stringify({ action, token: config.appsScriptToken, params, ...(body as object) });
 
   let response: Response;
   try {
@@ -81,7 +72,7 @@ async function callAppsScript(
     throw gatewayError(status, code, envelope.error?.message ?? 'The Sheets API rejected the request.');
   }
   if (!response.ok) throw gatewayError(502, 'sheet_unavailable', `Sheets API responded with HTTP ${response.status}.`);
-  return method === 'GET' ? envelope.data : { entity: envelope.entity, replayed: envelope.replayed === true };
+  return body ? { entity: envelope.entity, replayed: envelope.replayed === true } : envelope.data;
 }
 
 export const callRead = (
@@ -89,7 +80,7 @@ export const callRead = (
   params: Record<string, string>,
   config: GatewayConfig,
   fetchImpl: typeof fetch = fetch,
-): Promise<unknown> => callAppsScript(action, params, config, 'GET', fetchImpl);
+): Promise<unknown> => callAppsScript(action, params, config, 'POST', fetchImpl);
 
 export type WriteCall = {
   action: WriteActionKey;

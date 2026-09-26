@@ -90,9 +90,11 @@ unit-tested there.
   Only that window is parsed for dashboard/analytics work.
 - **Cheap ids.** FNV-1a lanes instead of SHA-256 for the 50k legacy ids — the
   same deterministic result with no host crypto call per row.
-- **Three cache layers.** Apps Script `CacheService` (60 s, generation-scoped),
-  the gateway process (4 min fresh, 15 min stale fallback), and TanStack Query
-  (30–60 s). Concurrent identical reads coalesce into one upstream call.
+- **Two authoritative read layers.** Apps Script `CacheService` (60 s,
+  generation-scoped) and TanStack Query (30–60 s). The gateway keeps only a
+  process-local stale fallback for outages; it never serves fresh financial
+  data from a process-local cache because Vercel instances do not share
+  invalidation state. Concurrent identical reads still coalesce per instance.
 - **One dashboard payload.** The dashboard is one aggregated read, not one call
   per card.
 - **A stale fallback beats an error screen.** If the upstream times out after the
@@ -102,10 +104,11 @@ unit-tested there.
 ## Request flow — read
 
 1. SPA: `GET /api/finance/dashboard` (cookie attached, same origin).
-2. Gateway: rate limit → identify → owner check → cache lookup (strictly *after*
-   authentication) → upstream `GET …/exec?action=getDashboard&token=…`.
+2. Gateway: rate limit → identify → owner check → authenticated POST to Apps
+   Script with the action, params and token in the JSON body.
 3. Apps Script: token check → `CacheService` → sheet reads → `{ok:true,data}`.
-4. Gateway caches both tiers and returns `{ok:true,data}`.
+4. Gateway returns `{ok:true,data}` and only uses an outage fallback marked
+   `X-Finance-Stale: 1`.
 5. The client validates the envelope and the payload against the Zod contract.
 
 ## Request flow — write

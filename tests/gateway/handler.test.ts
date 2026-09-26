@@ -81,8 +81,10 @@ test('finance route with valid session → upstream passthrough, token server-si
   const response = await handleGateway(req({ headers: sessionCookieFor() }), deps({ fetchAppsScript: fetchImpl }));
   assert.equal(response.status, 200);
   assert.deepEqual((response.body as { data: unknown }).data, { totalBalance: { EUR: 246920 } });
-  assert.match(calls[0].url, /action=getDashboard/);
-  assert.match(calls[0].url, /token=server-only-token/);
+  assert.equal(calls[0].url, 'https://script.google.com/macros/s/TEST/exec');
+  assert.doesNotMatch(calls[0].url, /token|action=/);
+  assert.equal(calls[0].body?.action, 'getDashboard');
+  assert.equal(calls[0].body?.token, 'server-only-token');
 });
 
 test('a session for a different owner is rejected even when correctly signed', async () => {
@@ -130,7 +132,7 @@ test('every read segment maps to its Apps Script action', async () => {
     const { calls, fetchImpl } = stubUpstream();
     const response = await handleGateway(req({ path: `/api/finance/${segment}`, headers: sessionCookieFor() }), deps({ fetchAppsScript: fetchImpl }));
     assert.equal(response.status, 200, segment);
-    assert.match(calls[0].url, new RegExp(`action=${action}`));
+    assert.equal(calls[0].body?.action, action);
   }
 });
 
@@ -142,8 +144,9 @@ test('unknown segment → 404', async () => {
 test('client-supplied token/action params cannot override upstream credentials', async () => {
   const { calls, fetchImpl } = stubUpstream();
   await handleGateway(req({ headers: sessionCookieFor(), query: { action: 'evil', token: 'client-token' } }), deps({ fetchAppsScript: fetchImpl }));
-  assert.match(calls[0].url, /action=getDashboard/);
-  assert.match(calls[0].url, /token=server-only-token/);
+  const body = calls[0].body!;
+  assert.equal(body.action, 'getDashboard');
+  assert.equal(body.token, 'server-only-token');
 });
 
 /* ─────────────────────────── writes ─────────────────────────── */
@@ -363,13 +366,13 @@ test('an oversized body is rejected before parsing', async () => {
 
 /* ─────────────────────────── cache ─────────────────────────── */
 
-test('cached responses do not hit the upstream twice', async () => {
+test('fresh financial responses are never served from process-local cache', async () => {
   const { calls, fetchImpl } = stubUpstream();
   const cache = createMemoryCache();
   const d = deps({ fetchAppsScript: fetchImpl, cache });
   await handleGateway(req({ headers: sessionCookieFor() }), d);
   await handleGateway(req({ headers: sessionCookieFor() }), d);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('query parameter order does not create a second cache entry', () => {
@@ -387,8 +390,7 @@ test('upstream failure falls back to stale data (200 + x-finance-stale)', async 
   const failing = (async () => {
     throw new Error('upstream down');
   }) as unknown as typeof fetch;
-  const expiredFresh: KeyValueCache = { ...cache, get: (k: string) => (k.startsWith('fresh:') ? null : cache.get(k)) };
-  const response = await handleGateway(req({ headers: sessionCookieFor() }), deps({ fetchAppsScript: failing, cache: expiredFresh }));
+  const response = await handleGateway(req({ headers: sessionCookieFor() }), deps({ fetchAppsScript: failing, cache }));
   assert.equal(response.status, 200);
   assert.equal(response.headers?.['x-finance-stale'], '1');
   assert.deepEqual((response.body as { data: unknown }).data, { totalBalance: { EUR: 246920 } });
@@ -432,7 +434,7 @@ test('a successful write invalidates exactly the affected read keys', async () =
   const accounts = stubUpstream({ items: [] });
   await handleGateway(req({ headers: sessionCookieFor() }), deps({ fetchAppsScript: dashboard.fetchImpl, cache }));
   await handleGateway(req({ path: '/api/finance/accounts', headers: sessionCookieFor() }), deps({ fetchAppsScript: accounts.fetchImpl, cache }));
-  assert.equal(cache.size(), 4, 'fresh + stale for both segments');
+  assert.equal(cache.size(), 2, 'stale fallback entries for both segments');
 
   const write = stubUpstream({ id: 'tx_1' });
   await handleGateway(
@@ -480,6 +482,19 @@ test('POST /api/auth/session verifies credential and sets httpOnly cookie', asyn
   assert.match(response.headers?.['set-cookie'] ?? '', /finance_session=/);
   assert.match(response.headers?.['set-cookie'] ?? '', /HttpOnly/);
   assert.match(response.headers?.['set-cookie'] ?? '', /SameSite=Lax/);
+});
+
+test('POST /api/auth/session issues a native bearer session without a cookie', async () => {
+  const response = await handleGateway(
+    req({ method: 'POST', path: '/api/auth/session', headers: { host: 'localhost:5173' }, body: { credential: 'jwt', client: 'native' } }),
+    deps({ verifyIdToken: (async () => ({ sub: '1', email: 'owner@example.com', aud: 'x', iss: 'x', exp: 0 })) as never }),
+  );
+  assert.equal(response.status, 200);
+  const token = (response.body as { token: string }).token;
+  assert.ok(token);
+  assert.equal(response.headers?.['set-cookie'], undefined);
+  const authenticated = await handleGateway(req({ headers: { authorization: `Bearer ${token}` } }), deps({ fetchAppsScript: stubUpstream().fetchImpl }));
+  assert.equal(authenticated.status, 200);
 });
 
 test('POST /api/auth/session from a foreign origin → 403', async () => {

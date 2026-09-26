@@ -95,8 +95,7 @@ var BUDGET_SHEET = 'Buxheti';
 /* ─────────────────────────── entry points ─────────────────────────── */
 
 function doGet(e) {
-  var parameter = (e && e.parameter) || {};
-  return handleRequest_({ action: parameter.action || '', token: parameter.token || '', params: parameter });
+  return json_({ ok: false, error: { code: 'method_not_allowed', message: 'Use POST.' } });
 }
 
 function doPost(e) {
