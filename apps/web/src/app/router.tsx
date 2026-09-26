@@ -1,8 +1,8 @@
 import type { ComponentType } from 'react';
-import { Activity, BriefcaseBusiness, Car, LayoutDashboard, Receipt, Settings as SettingsIcon, Wallet } from 'lucide-react';
+import { Activity, Bot, BriefcaseBusiness, Car, LayoutDashboard, Receipt, Settings as SettingsIcon, Wallet } from 'lucide-react';
 import type { MessageKey } from '../i18n/en';
 
-export type PageKey = 'Overview' | 'Transactions' | 'Accounts' | 'Business' | 'Planning' | 'Invoices' | 'Settings';
+export type PageKey = 'Overview' | 'Transactions' | 'Accounts' | 'Business' | 'Planning' | 'Invoices' | 'Settings' | 'Integrations';
 
 export type ScopeFilter = 'all' | 'personal' | 'business';
 
@@ -28,6 +28,7 @@ export const NAV_PAGES: { key: PageKey; labelKey: MessageKey; Icon: ComponentTyp
   { key: 'Planning', labelKey: 'nav.planning', Icon: Car },
   { key: 'Invoices', labelKey: 'nav.invoices', Icon: Receipt },
   { key: 'Settings', labelKey: 'nav.settings', Icon: SettingsIcon },
+  { key: 'Integrations', labelKey: 'nav.integrations', Icon: Bot },
 ];
 
 /** Header <h1> title per page (Overview uses the greeting instead). */
@@ -39,4 +40,5 @@ export const PAGE_TITLE_KEYS: Record<PageKey, MessageKey> = {
   Planning: 'planning.title',
   Invoices: 'invoices.title',
   Settings: 'settings.title',
+  Integrations: 'mcp.title',
 };

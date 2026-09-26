@@ -60,6 +60,10 @@ export const useAudit = (query: AuditQuery = {}) =>
 
 export const useHealth = () => useQuery({ queryKey: qk.health, queryFn: () => getFinanceApi().health.get(), retry: false, staleTime: 60_000 });
 
+/** Owner-safe MCP integration status. Rarely changes; cached aggressively. */
+export const useMcpStatus = () =>
+  useQuery({ queryKey: qk.mcpStatus, queryFn: () => getFinanceApi().integrations.mcpStatus(), retry: false, staleTime: 120_000 });
+
 /** Debounced global search. Disabled for an empty query so no request is made. */
 export const useSearch = (query: string) =>
   useQuery({

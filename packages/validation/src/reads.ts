@@ -523,3 +523,54 @@ export const ServiceHealthSchema = z.object({
     })
     .optional(),
 });
+
+/**
+ * Owner-safe MCP integration metadata for the web "AI & MCP" dashboard.
+ *
+ * Every field is derived, non-secret metadata. It intentionally carries NO
+ * bearer token, NO secret hash and NO raw `MCP_CLIENTS` string: the browser is
+ * never able to reconstruct or self-escalate a credential from this payload.
+ * `clients` lists only public client ids and their scopes.
+ */
+export const McpStatusSchema = z.object({
+  /** True when a shared secret or at least one registered client is configured. */
+  configured: z.boolean(),
+  /** Remote endpoint path, e.g. `/mcp`. */
+  endpoint: z.string(),
+  /** Supported transports, e.g. `streamable-http`, `stdio`. */
+  transports: z.array(z.string()),
+  protocolVersion: z.string(),
+  environment: z.enum(['production', 'development']),
+  toolCount: z.number().int().min(0),
+  resourceCount: z.number().int().min(0),
+  registeredClientCount: z.number().int().min(0),
+  scopes: z.array(
+    z.object({
+      id: z.string(),
+      readOnlyTools: z.number().int().min(0),
+      writeTools: z.number().int().min(0),
+      destructiveTools: z.number().int().min(0),
+    }),
+  ),
+  clients: z.array(z.object({ id: z.string(), scopes: z.array(z.string()) })),
+  tools: z.array(
+    z.object({
+      name: z.string(),
+      title: z.string(),
+      description: z.string(),
+      scope: z.string(),
+      readOnly: z.boolean(),
+      destructive: z.boolean(),
+    }),
+  ),
+  resources: z.array(
+    z.object({
+      uri: z.string(),
+      name: z.string(),
+      description: z.string(),
+      mimeType: z.string(),
+    }),
+  ),
+});
+
+export type McpStatusWire = z.infer<typeof McpStatusSchema>;

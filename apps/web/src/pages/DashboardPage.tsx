@@ -13,7 +13,7 @@ import { CashFlowPanel } from '../components/dashboard/CashFlowPanel';
 import { PendingPanel } from '../components/dashboard/PendingPanel';
 import { Metric } from '../components/dashboard/Metric';
 import { readSettings } from '../lib/settings';
-import type { ScopeFilter } from '../app/router';
+import type { PageKey, ScopeFilter } from '../app/router';
 import type { MessageKey } from '../i18n/en';
 
 const SCOPES: { value: ScopeFilter; labelKey: MessageKey }[] = [
@@ -30,7 +30,7 @@ export function DashboardPage({
 }: {
   scope: ScopeFilter;
   setScope: (scope: ScopeFilter) => void;
-  onNavigate: (page: 'Transactions' | 'Business' | 'Planning' | 'Invoices' | 'Accounts' | 'Settings' | 'Overview') => void;
+  onNavigate: (page: PageKey) => void;
   onOpenTransaction: (id: string) => void;
 }) {
   const { t, locale } = useI18n();

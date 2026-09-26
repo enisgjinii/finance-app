@@ -7,6 +7,7 @@ import {
   CarGoalSchema,
   DashboardSchema,
   ForecastSchema,
+  McpStatusSchema,
   OverviewSchema,
   SearchResultSchema,
   ServiceHealthSchema,
@@ -534,6 +535,60 @@ async function handleFinanceRead(segment: string, req: GatewayRequest, config: G
   return json(200, { ok: true, data: value }, stale ? { 'x-finance-stale': '1' } : undefined);
 }
 
+/**
+ * Owner-safe MCP integration status for the web "AI & MCP" dashboard.
+ *
+ * The tool and resource registries are imported DYNAMICALLY so the MCP SDK is
+ * never loaded for a normal `/api/finance` request — and never loaded here
+ * either, because `tools.ts` / `resources.ts` are SDK-free by design. Only
+ * derived, non-secret metadata is returned: never a bearer token, a secret hash
+ * or the raw `MCP_CLIENTS` string. Scope configuration stays server-side; this
+ * route lets the browser SEE it, not change it.
+ */
+async function handleMcpStatus(config: GatewayConfig, _requestId: string): Promise<GatewayResponse> {
+  const [{ TOOLS }, { RESOURCES }, { PROTOCOL_VERSION }] = await Promise.all([
+    import('../../apps/mcp-server/src/tools.ts'),
+    import('../../apps/mcp-server/src/resources.ts'),
+    import('../../apps/mcp-server/src/adapter.ts'),
+  ]);
+  const scopeIds = ['finance.read', 'finance.write', 'finance.invoices', 'finance.admin'] as const;
+  const scopes = scopeIds.map((id) => ({
+    id,
+    readOnlyTools: TOOLS.filter((tool) => tool.scope === id && tool.readOnly).length,
+    writeTools: TOOLS.filter((tool) => tool.scope === id && !tool.readOnly).length,
+    destructiveTools: TOOLS.filter((tool) => tool.scope === id && tool.destructive).length,
+  }));
+  // Client ids and scopes are public labels; the secret hash is deliberately dropped.
+  const clients = Object.entries(config.mcpClients).map(([id, client]) => ({ id, scopes: client.scopes }));
+  const value = McpStatusSchema.parse({
+    configured: Boolean(config.mcpSharedSecret || clients.length),
+    endpoint: '/mcp',
+    transports: ['streamable-http', 'stdio'],
+    protocolVersion: PROTOCOL_VERSION,
+    environment: config.isProduction ? 'production' : 'development',
+    toolCount: TOOLS.length,
+    resourceCount: RESOURCES.length,
+    registeredClientCount: clients.length + (config.mcpSharedSecret ? 1 : 0),
+    scopes,
+    clients,
+    tools: TOOLS.map((tool) => ({
+      name: tool.name,
+      title: tool.title,
+      description: tool.description,
+      scope: tool.scope,
+      readOnly: tool.readOnly,
+      destructive: tool.destructive,
+    })),
+    resources: RESOURCES.map((resource) => ({
+      uri: resource.uri,
+      name: resource.name,
+      description: resource.description,
+      mimeType: resource.mimeType,
+    })),
+  });
+  return json(200, { ok: true, data: value });
+}
+
 /* ─────────────────────────── mutations ─────────────────────────── */
 
 /** REST path + method → write action key. */
@@ -698,10 +753,13 @@ export async function handleGateway(rawReq: GatewayRequest, deps: Deps = {}): Pr
       requireIdentity(identity, config);
       if (rawReq.method === 'GET' || rawReq.method === 'HEAD') {
         const segment = path.slice('/api/finance/'.length);
-        if (!READ_ACTIONS[segment] && !['overview', 'analytics-live', 'forecast', 'search', 'health'].includes(segment)) {
+        if (segment === 'integrations/mcp/status') {
+          response = await handleMcpStatus(config, requestId);
+        } else if (!READ_ACTIONS[segment] && !['overview', 'analytics-live', 'forecast', 'search', 'health'].includes(segment)) {
           throw gatewayError(404, 'not_found', 'Unknown finance endpoint.');
+        } else {
+          response = await handleFinanceRead(segment, rawReq, config, deps, cache, requestId);
         }
-        response = await handleFinanceRead(segment, rawReq, config, deps, cache, requestId);
       } else {
         response = await handleMutation(rawReq, config, deps, cache, identity, requestId);
       }

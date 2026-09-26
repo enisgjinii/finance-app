@@ -26,6 +26,8 @@ export const qk = {
   search: (query: string) => ['search', query] as const,
   health: ['health'] as const,
   authSession: ['auth-session'] as const,
+  /** Owner-safe MCP integration metadata. Not affected by finance writes. */
+  mcpStatus: ['integrations', 'mcp', 'status'] as const,
 };
 
 /**

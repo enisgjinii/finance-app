@@ -345,6 +345,34 @@ export function createMockTransport(options: { store?: MockStore } = {}): Transp
         const total = groups.reduce((sum, g) => sum + g.items.length, 0);
         return ok({ query: needle, total, truncated: total >= limit, groups });
       }
+      case 'integrations/mcp/status':
+        // Representative dev-mode catalog so the AI & MCP screen renders without
+        // a server. The gateway route derives the real payload from the tool and
+        // resource registries.
+        return ok({
+          configured: false,
+          endpoint: '/mcp',
+          transports: ['streamable-http', 'stdio'],
+          protocolVersion: '2025-06-18',
+          environment: 'development',
+          toolCount: 2,
+          resourceCount: 1,
+          registeredClientCount: 0,
+          scopes: [
+            { id: 'finance.read', readOnlyTools: 1, writeTools: 0, destructiveTools: 0 },
+            { id: 'finance.write', readOnlyTools: 0, writeTools: 1, destructiveTools: 1 },
+            { id: 'finance.invoices', readOnlyTools: 0, writeTools: 0, destructiveTools: 0 },
+            { id: 'finance.admin', readOnlyTools: 0, writeTools: 0, destructiveTools: 0 },
+          ],
+          clients: [],
+          tools: [
+            { name: 'finance_get_overview', title: 'Finance overview', description: 'Balances and month summary in integer cents.', scope: 'finance.read', readOnly: true, destructive: false },
+            { name: 'finance_void_transaction', title: 'Void a transaction', description: 'Void a transaction; the row is retained as void.', scope: 'finance.write', readOnly: false, destructive: true },
+          ],
+          resources: [
+            { uri: 'finance://summary', name: 'Finance summary', description: 'Balances, income/spending and budget health.', mimeType: 'application/json' },
+          ],
+        });
       case 'health':
         return ok({
           writesEnabled: true,

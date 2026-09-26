@@ -15,6 +15,10 @@ import type { GatewayRequest } from '../../../api/_lib/types.ts';
 
 export type Scope = 'finance.read' | 'finance.write' | 'finance.invoices' | 'finance.admin';
 
+/** The MCP protocol revision this server speaks. Kept here so it is importable
+ * without the MCP SDK (the gateway's owner-safe diagnostics route reads it). */
+export const PROTOCOL_VERSION = '2025-06-18';
+
 export const ALL_SCOPES: Scope[] = ['finance.read', 'finance.write', 'finance.invoices', 'finance.admin'];
 
 export type Principal = {

@@ -17,6 +17,7 @@ import {
   ForecastSchema,
   InvoicePageSchema,
   InvoiceSchema,
+  McpStatusSchema,
   OverviewSchema,
   PendingPaymentSchema,
   ReadEnvelopes,
@@ -299,6 +300,9 @@ export function createFinanceApi(transport: Transport) {
     forecast: { get: (query: Record<string, string | number | undefined> = {}) => read(transport, 'forecast', ForecastSchema, null, params(query)) },
     search: { query: (q: string, limit?: number) => read(transport, 'search', SearchResultSchema, null, params({ q, limit })) },
     health: { get: () => read(transport, 'health', ServiceHealthSchema, null) },
+    integrations: {
+      mcpStatus: () => read(transport, 'integrations/mcp/status', McpStatusSchema, null),
+    },
   };
 }
 

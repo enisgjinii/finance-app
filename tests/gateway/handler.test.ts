@@ -8,6 +8,7 @@ import { loadConfig, parseMcpClients, validateProductionConfig, writeBlockReason
 import type { GatewayConfig } from '../../api/_lib/config.ts';
 import type { GatewayRequest } from '../../api/_lib/types.ts';
 import type { KeyValueCache } from '../../api/_lib/memory-cache.ts';
+import type { McpStatusWire } from '@finance/validation';
 
 const SECRET = 'test-secret';
 const silent = () => undefined;
@@ -486,6 +487,50 @@ test('a read after a successful write never serves a pre-write cached snapshot',
   const after = await handleGateway(req({ headers: sessionCookieFor() }), d());
   const data = (after.body as { data: { totalBalance: { EUR: number } } }).data;
   assert.equal(data.totalBalance.EUR, 250, 'the write must not be followed by a stale balance');
+});
+
+test('the MCP status route returns owner-safe metadata and never leaks secrets', async () => {
+  const fakeSha = 'a'.repeat(64);
+  const config = baseConfig({
+    mcpClients: { 'chatgpt-prod': { secretSha256: fakeSha, scopes: ['finance.read', 'finance.invoices'] } },
+    mcpSharedSecret: 'super-shared-secret-value',
+  });
+  const response = await handleGateway(
+    req({ path: '/api/finance/integrations/mcp/status', headers: sessionCookieFor() }),
+    deps({ config, cache: createMemoryCache() }),
+  );
+  assert.equal(response.status, 200);
+  const data = (response.body as { data: McpStatusWire }).data;
+  assert.equal(data.endpoint, '/mcp');
+  assert.equal(data.configured, true);
+  assert.equal(data.environment, 'development');
+  assert.ok(data.toolCount > 0 && data.resourceCount === 6);
+  assert.equal(data.registeredClientCount, 2); // one client + shared secret
+  assert.deepEqual(data.tools.find((t) => t.name === 'finance_void_transaction'), {
+    name: 'finance_void_transaction',
+    title: 'Void a transaction',
+    description: data.tools.find((t) => t.name === 'finance_void_transaction')!.description,
+    scope: 'finance.write',
+    readOnly: false,
+    destructive: true,
+  });
+  // The catalog is derived from the real registry, so read/write badges exist.
+  assert.ok(data.tools.some((t) => t.readOnly));
+  assert.ok(data.tools.some((t) => t.destructive));
+  assert.equal(data.scopes.length, 4);
+  // Clients expose id + scopes only, never the hash.
+  assert.deepEqual(data.clients, [{ id: 'chatgpt-prod', scopes: ['finance.read', 'finance.invoices'] }]);
+  // No secret material anywhere in the serialized response.
+  const serialized = JSON.stringify(response.body);
+  assert.doesNotMatch(serialized, /super-shared-secret-value/);
+  assert.doesNotMatch(serialized, new RegExp(fakeSha));
+  assert.doesNotMatch(serialized, /secretSha256/i);
+});
+
+test('the MCP status route requires an authenticated owner session', async () => {
+  const response = await handleGateway(req({ path: '/api/finance/integrations/mcp/status' }), deps());
+  assert.equal(response.status, 401);
+  assert.equal((response.body as { error: { code: string } }).error.code, 'auth_required');
 });
 
 test('unauthenticated requests can never read the cache', async () => {

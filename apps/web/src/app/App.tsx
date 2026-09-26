@@ -23,6 +23,7 @@ import { InvoicesPage } from '../pages/InvoicesPage';
 import { PlanningPage } from '../pages/PlanningPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { TransactionsPage } from '../pages/TransactionsPage';
+import { IntegrationsPage } from '../pages/IntegrationsPage';
 import { TransactionDetail } from '../components/common/TransactionDetail';
 import type { Scope, TransactionType } from '@finance/engine';
 
@@ -113,6 +114,8 @@ export default function App() {
         return <InvoicesPage />;
       case 'Settings':
         return <SettingsPage notify={pageProps.notify} />;
+      case 'Integrations':
+        return <IntegrationsPage notify={pageProps.notify} />;
       default:
         return <DashboardPage scope={scope} setScope={setScope} onNavigate={goto} onOpenTransaction={setOpenTransactionId} />;
     }
