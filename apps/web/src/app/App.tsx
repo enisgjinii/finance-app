@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Languages, Moon, Plus } from 'lucide-react';
 import { Header } from '../components/layout/Header';
 import { Sidebar } from '../components/layout/Sidebar';
-import { TransactionEditor } from '../components/common/TransactionEditor';
-import { CommandPalette, type PaletteAction } from '../components/common/CommandPalette';
+import type { PaletteAction } from '../components/common/CommandPalette';
 import { DashboardSkeleton } from '../components/common/Skeleton';
 import { Toast } from '../components/common/Toast';
 import { NAV_PAGES, PAGE_TITLE_KEYS, type PageKey, type PageProps, type ScopeFilter } from './router';
@@ -16,15 +15,22 @@ import { QueryError } from '../components/common/QueryState';
 import { IS_MOCK } from '../services/financeApi';
 import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
-import { AccountsPage } from '../pages/AccountsPage';
-import { BusinessPage } from '../pages/BusinessPage';
 import { DashboardPage } from '../pages/DashboardPage';
-import { InvoicesPage } from '../pages/InvoicesPage';
-import { PlanningPage } from '../pages/PlanningPage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { TransactionsPage } from '../pages/TransactionsPage';
-import { IntegrationsPage } from '../pages/IntegrationsPage';
-import { TransactionDetail } from '../components/common/TransactionDetail';
+// Every non-landing route is a separate chunk: the initial Dashboard load does
+// not ship the invoice, planning, settings or MCP code paths (or their heavy
+// dependencies). Dashboard stays eager because it is the first paint.
+const AccountsPage = lazy(() => import('../pages/AccountsPage').then((m) => ({ default: m.AccountsPage })));
+const BusinessPage = lazy(() => import('../pages/BusinessPage').then((m) => ({ default: m.BusinessPage })));
+const InvoicesPage = lazy(() => import('../pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
+const PlanningPage = lazy(() => import('../pages/PlanningPage').then((m) => ({ default: m.PlanningPage })));
+const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const TransactionsPage = lazy(() => import('../pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })));
+const IntegrationsPage = lazy(() => import('../pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })));
+// Overlays are only mounted on a user action, so they are loaded on demand
+// instead of riding along in the first-paint chunk.
+const TransactionEditor = lazy(() => import('../components/common/TransactionEditor').then((m) => ({ default: m.TransactionEditor })));
+const CommandPalette = lazy(() => import('../components/common/CommandPalette').then((m) => ({ default: m.CommandPalette })));
+const TransactionDetail = lazy(() => import('../components/common/TransactionDetail').then((m) => ({ default: m.TransactionDetail })));
 import type { Scope, TransactionType } from '@finance/engine';
 
 const enter = { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35, ease: 'easeOut' as const } };
@@ -161,24 +167,28 @@ export default function App() {
         />
         <AnimatePresence mode="wait">
           <motion.div key={page} {...enter}>
-            {renderPage()}
+            <Suspense fallback={<DashboardSkeleton />}>{renderPage()}</Suspense>
           </motion.div>
         </AnimatePresence>
       </main>
       {editor && (
-        <TransactionEditor
-          presetType={editor.presetType}
-          presetScope={editor.presetScope}
-          onClose={() => setEditor(null)}
-          onSaved={(created) => {
-            setEditor(null);
-            setOpenTransactionId(created.id);
-          }}
-        />
+        <Suspense fallback={null}>
+          <TransactionEditor
+            presetType={editor.presetType}
+            presetScope={editor.presetScope}
+            onClose={() => setEditor(null)}
+            onSaved={(created) => {
+              setEditor(null);
+              setOpenTransactionId(created.id);
+            }}
+          />
+        </Suspense>
       )}
       {openTransactionId && <OpenTransaction id={openTransactionId} onClose={() => setOpenTransactionId(null)} />}
-    <CommandPalette open={showPalette} actions={paletteActions} onClose={() => setShowPalette(false)} />
-  </div>
+      <Suspense fallback={null}>
+        <CommandPalette open={showPalette} actions={paletteActions} onClose={() => setShowPalette(false)} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -204,5 +214,5 @@ function OpenTransaction({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
     );
   }
-  return <TransactionDetail transaction={transaction.data} onClose={onClose} />;
+  return <Suspense fallback={null}><TransactionDetail transaction={transaction.data} onClose={onClose} /></Suspense>;
 }

@@ -19,7 +19,7 @@
     "test:mcp": "node --test \"apps/mcp-server/test/*.test.ts\"",
     "test:ci": "npm run typecheck && npm test && npm run build:web",
     "typecheck:mobile": "npm --workspace apps/mobile run typecheck",
-    "verify": "npm run typecheck && npm test && npm run build:web && npm run typecheck:mobile",
+    "verify": "npm run typecheck && npm test && npm run build:web && npm run check:bundle-size && npm run typecheck:mobile",
     "test:web": "node --test \"tests/web/*.test.ts\"",
     "test:mobile": "node --test \"tests/mobile/*.test.ts\"",
     "test:ci-scripts": "node --test \"tests/ci/*.test.mjs\"",
@@ -27,6 +27,7 @@
     "test:live": "node tests/web/sheets-live.mjs",
     "check:i18n": "node tests/web/i18n-keys.mjs",
     "check:node": "node scripts/ci/require-node-version.mjs",
+    "check:bundle-size": "node scripts/ci/check-bundle-size.mjs",
     "check:secrets-history": "node scripts/ci/secret-history-scan.mjs"
   },
   "type": "module",
