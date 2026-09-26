@@ -26,10 +26,21 @@ export type DrainDecision =
 export function decideDrain(errorCode: string | null): DrainDecision {
   if (errorCode === null) return 'sent';
   if (errorCode === 'offline') return 'halt';
+  // An expired login is recoverable: the owner can re-authenticate and the FIFO
+  // queue resumes. A financial write must never be deleted just because a
+  // session lapsed.
   if (errorCode === 'auth_required') return 'halt';
-  if (errorCode === 'rate_limited' || errorCode === 'upstream_timeout' || errorCode === 'sheet_unavailable') return 'halt';
-  // duplicate_request means the same key was reused for a different operation
-  // or payload. That is a conflict to surface, not a successful replay.
+  // Transient, dependency-side conditions: retry once the upstream recovers.
+  // `writes_disabled` is the operator kill switch — the write is legitimate, so
+  // it must survive until writes are re-enabled rather than be dropped.
+  if (errorCode === 'rate_limited' || errorCode === 'upstream_timeout' || errorCode === 'sheet_unavailable' || errorCode === 'writes_disabled') {
+    return 'halt';
+  }
+  // Permanent, understood refusals are surfaced, never looped. `version_conflict`
+  // needs the user to reload the record; `duplicate_request` means the same
+  // idempotency key was reused for a DIFFERENT payload (a collision). A true
+  // replay of the same payload is not an error at all: the gateway returns it as
+  // a success (`ok`/`replayed`), so it reaches this function as `null` -> 'sent'.
   return 'dropped';
 }
 
