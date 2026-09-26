@@ -224,7 +224,7 @@ test('voiding keeps the row, removes it from totals and is auditable', () => {
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 9000, date: '2026-09-26', description: 'Void me', account: 'Cash', category: 'Food' }));
   const before = h.post({ action: 'getDashboard' }).data as { monthlySpending: { EUR?: number } };
 
-  const voided = h.post({ action: 'voidTransaction', body: { id: created.id, reason: 'duplicate entry' } });
+  const voided = h.post({ action: 'voidTransaction', body: { id: created.id, reason: 'duplicate entry', expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(voided.ok, true, JSON.stringify(voided));
   assert.equal(entityOf(voided).status, 'void');
   assert.equal(entityOf(voided).syncVersion, 2);
@@ -243,11 +243,12 @@ test('voiding keeps the row, removes it from totals and is auditable', () => {
 test('a voided transaction cannot be edited, and voiding twice is a no-op', () => {
   const h = ready();
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 100, date: '2026-09-26', description: 'Frozen', account: 'Cash' }));
-  h.post({ action: 'voidTransaction', body: { id: created.id } });
-  const edit = h.post({ action: 'updateTransaction', body: { id: created.id, amountCents: 200 } });
+  const voidedOnce = h.post({ action: 'voidTransaction', body: { id: created.id, expectedSyncVersion: Number(created.syncVersion) } });
+  assert.equal(voidedOnce.ok, true, JSON.stringify(voidedOnce));
+  const edit = h.post({ action: 'updateTransaction', body: { id: created.id, amountCents: 200, expectedSyncVersion: Number(entityOf(voidedOnce).syncVersion) } });
   assert.equal(edit.ok, false);
   assert.equal((edit.error as { code: string }).code, 'validation_failed');
-  const again = h.post({ action: 'voidTransaction', body: { id: created.id } });
+  const again = h.post({ action: 'voidTransaction', body: { id: created.id, expectedSyncVersion: Number(entityOf(voidedOnce).syncVersion) } });
   assert.equal(again.ok, true);
   assert.equal(entityOf(again).syncVersion, 2, 'a repeated void does not bump the version again');
 });
@@ -257,7 +258,7 @@ test('a voided transaction cannot be edited, and voiding twice is a no-op', () =
 test('mark-paid creates exactly one linked income transaction, ever', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createPendingPayment', body: { client: 'Acme Ltd', amountCents: 175000, addedAt: '2026-09-26', dueDate: '2026-10-10' } }));
-  const paid = h.post({ action: 'markPendingPaid', body: { id: created.id, createTransaction: true } });
+  const paid = h.post({ action: 'markPendingPaid', body: { id: created.id, createTransaction: true, expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(paid.ok, true, JSON.stringify(paid));
   const payload = paid.entity as { entity: Record<string, unknown>; transaction: Record<string, unknown> | null };
   assert.equal(payload.entity.status, 'paid');
@@ -266,8 +267,8 @@ test('mark-paid creates exactly one linked income transaction, ever', () => {
   assert.equal(payload.transaction.type, 'income');
   assert.equal(payload.transaction.client, 'Acme Ltd');
 
-  const replay = h.post({ action: 'markPendingPaid', body: { id: created.id, createTransaction: true } });
-  assert.equal(replay.ok, true);
+  const replay = h.post({ action: 'markPendingPaid', body: { id: created.id, createTransaction: true, expectedSyncVersion: Number(payload.entity.syncVersion) } });
+  assert.equal(replay.ok, true, JSON.stringify(replay));
   const replayPayload = replay.entity as { transaction: Record<string, unknown> | null };
   assert.equal(replayPayload.transaction?.id, payload.transaction.id, 'no second transaction');
 
@@ -278,7 +279,7 @@ test('mark-paid creates exactly one linked income transaction, ever', () => {
 test('mark-paid can settle without touching the ledger', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createPendingPayment', body: { client: 'No Ledger', amountCents: 10000, addedAt: '2026-09-26' } }));
-  const paid = h.post({ action: 'markPendingPaid', body: { id: created.id, createTransaction: false } });
+  const paid = h.post({ action: 'markPendingPaid', body: { id: created.id, createTransaction: false, expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(paid.ok, true);
   assert.equal((paid.entity as { transaction: unknown }).transaction, null);
   const search = h.post({ action: 'getTransactions', params: { search: 'No Ledger' } });
@@ -288,8 +289,9 @@ test('mark-paid can settle without touching the ledger', () => {
 test('a cancelled pending payment cannot be settled', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createPendingPayment', body: { client: 'Cancelled Co', amountCents: 10000, addedAt: '2026-09-26' } }));
-  assert.equal(h.post({ action: 'cancelPendingPayment', body: { id: created.id, reason: 'client went away' } }).ok, true);
-  const paid = h.post({ action: 'markPendingPaid', body: { id: created.id } });
+  const cancelled = h.post({ action: 'cancelPendingPayment', body: { id: created.id, reason: 'client went away', expectedSyncVersion: Number(created.syncVersion) } });
+  assert.equal(cancelled.ok, true, JSON.stringify(cancelled));
+  const paid = h.post({ action: 'markPendingPaid', body: { id: created.id, expectedSyncVersion: Number(entityOf(cancelled).syncVersion) } });
   assert.equal(paid.ok, false);
   assert.equal((paid.error as { code: string }).code, 'validation_failed');
 });
@@ -314,7 +316,7 @@ test('a debt payment reduces the balance and preserves the payment history', () 
   assert.equal(created.remainingAmountCents, 100000);
   assert.equal(created.percentagePaid, 0);
 
-  const paid = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 25000 } });
+  const paid = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 25000, expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(paid.ok, true, JSON.stringify(paid));
   const debt = (paid.entity as { entity: Record<string, unknown> }).entity;
   assert.equal(debt.remainingAmountCents, 75000);
@@ -326,23 +328,26 @@ test('a debt payment reduces the balance and preserves the payment history', () 
 test('an over-payment is refused and a debt closes only when settled', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createDebt', body: { creditor: 'Strict Bank', originalAmountCents: 10000, type: 'personal' } }));
-  const over = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 20000 } });
+  const over = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 20000, expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(over.ok, false);
   assert.equal((over.error as { code: string }).code, 'validation_failed');
-  assert.equal(h.post({ action: 'closeDebt', body: { id: created.id } }).ok, false);
-  h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 10000 } });
-  const closed = h.post({ action: 'closeDebt', body: { id: created.id } });
-  assert.equal(closed.ok, true);
+  assert.equal(h.post({ action: 'closeDebt', body: { id: created.id, expectedSyncVersion: Number(created.syncVersion) } }).ok, false);
+  const finalPayment = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 10000, expectedSyncVersion: Number(created.syncVersion) } });
+  assert.equal(finalPayment.ok, true, JSON.stringify(finalPayment));
+  const settledVersion = Number((finalPayment.entity as { entity: { syncVersion: number } }).entity.syncVersion);
+  const closed = h.post({ action: 'closeDebt', body: { id: created.id, expectedSyncVersion: settledVersion } });
+  assert.equal(closed.ok, true, JSON.stringify(closed));
   assert.equal(entityOf(closed).status, 'closed');
   // The final payment already closed it, so close() adds no version bump.
   assert.equal(entityOf(closed).syncVersion, 2);
-  assert.equal(entityOf(h.post({ action: 'closeDebt', body: { id: created.id } })).syncVersion, 2);
+  assert.equal(entityOf(h.post({ action: 'closeDebt', body: { id: created.id, expectedSyncVersion: settledVersion } })).syncVersion, 2);
 });
 
 test('a debt payment can create a linked expense transaction when asked', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createDebt', body: { creditor: 'Linked Bank', originalAmountCents: 50000, type: 'personal' } }));
-  const paid = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 10000, createTransaction: true, account: 'Cash' } });
+  const paid = h.post({ action: 'recordDebtPayment', body: { id: created.id, amountCents: 10000, createTransaction: true, account: 'Cash', expectedSyncVersion: Number(created.syncVersion) } });
+  assert.equal(paid.ok, true, JSON.stringify(paid));
   const transaction = (paid.entity as { transaction: Record<string, unknown> | null }).transaction;
   assert.ok(transaction);
   assert.equal(transaction.type, 'expense');
@@ -355,10 +360,10 @@ test('a debt payment can create a linked expense transaction when asked', () => 
 
 test('a budget limit is written to the verified value cell and the formula column is untouched', () => {
   const h = ready();
-  const before = h.post({ action: 'getBudget' }).data as { categories: { name: string; limitCents: number; spentCents: number }[] };
+  const before = h.post({ action: 'getBudget' }).data as { syncVersion: number; categories: { name: string; limitCents: number; spentCents: number }[] };
   const spentBefore = before.categories.find((c) => c.name === 'Shopping')?.spentCents;
 
-  const response = h.post({ action: 'updateBudget', body: { categoryLimits: { Shopping: 30000 } } });
+  const response = h.post({ action: 'updateBudget', body: { categoryLimits: { Shopping: 30000 }, expectedSyncVersion: Number(before.syncVersion) } });
   assert.equal(response.ok, true, JSON.stringify(response));
   const after = h.post({ action: 'getBudget' }).data as { categories: { name: string; limitCents: number; spentCents: number }[]; protectedReserveCents: number };
   assert.equal(after.categories.find((c) => c.name === 'Shopping')?.limitCents, 30000);
@@ -374,7 +379,7 @@ test('a budget limit is written to the verified value cell and the formula colum
 
 test('an unknown budget category fails as sheet_mismatch and changes nothing', () => {
   const h = ready();
-  const response = h.post({ action: 'updateBudget', body: { categoryLimits: { Nonexistent: 1000 } } });
+  const response = h.post({ action: 'updateBudget', body: { categoryLimits: { Nonexistent: 1000 }, expectedSyncVersion: 1 } });
   assert.equal(response.ok, false);
   assert.equal((response.error as { code: string }).code, 'sheet_mismatch');
   const sheet = h.spreadsheet.getSheetByName('Buxheti');
@@ -384,7 +389,7 @@ test('an unknown budget category fails as sheet_mismatch and changes nothing', (
 
 test('the car goal writes only the two verified cells', () => {
   const h = ready();
-  const response = h.post({ action: 'updateCarGoal', body: { targetCents: 3000000, minimumMonthlyCents: 100000 } });
+  const response = h.post({ action: 'updateCarGoal', body: { targetCents: 3000000, minimumMonthlyCents: 100000, expectedSyncVersion: 1 } });
   assert.equal(response.ok, true, JSON.stringify(response));
   const goal = h.post({ action: 'getCarGoal' }).data as { targetCents: number; minimumMonthlyCents: number; currentCents: number };
   assert.equal(goal.targetCents, 3000000);
@@ -444,14 +449,14 @@ test('an invoice is numbered sequentially with exact cents and linked client', (
 test('invoice payments track remaining and link exactly one income transaction on settlement', () => {
   const h = ready();
   const invoice = entityOf(h.post({ action: 'createInvoice', body: { clientName: 'Payable Ltd', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 100000 }], status: 'sent' } }));
-  const partial = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 40000 } });
+  const partial = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 40000, expectedSyncVersion: Number(invoice.syncVersion) } });
   assert.equal(partial.ok, true, JSON.stringify(partial));
   const partialInvoice = (partial.entity as { entity: Record<string, unknown> }).entity;
   assert.equal(partialInvoice.status, 'partially_paid');
   assert.equal(partialInvoice.remainingCents, 60000);
   assert.equal((partial.entity as { transaction: unknown }).transaction, null);
 
-  const settled = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 60000 } });
+  const settled = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 60000, expectedSyncVersion: Number(partialInvoice.syncVersion) } });
   const settledInvoice = (settled.entity as { entity: Record<string, unknown> }).entity;
   assert.equal(settledInvoice.status, 'paid');
   assert.equal(settledInvoice.remainingCents, 0);
@@ -462,7 +467,7 @@ test('invoice payments track remaining and link exactly one income transaction o
   assert.equal(settledInvoice.linkedTransactionId, transaction.id);
 
   // A further payment is an over-payment, not a second income row.
-  const over = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 1 } });
+  const over = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 1, expectedSyncVersion: Number(settledInvoice.syncVersion) } });
   assert.equal(over.ok, false);
   const search = h.post({ action: 'getTransactions', params: { search: 'INV-0001' } });
   assert.equal((search.data as { total: number }).total, 1);
@@ -471,19 +476,21 @@ test('invoice payments track remaining and link exactly one income transaction o
 test('invoice lifecycle rules are enforced server-side', () => {
   const h = ready();
   const draft = entityOf(h.post({ action: 'createInvoice', body: { clientName: 'Draft Co', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }] } }));
-  const payDraft = h.post({ action: 'recordInvoicePayment', body: { id: draft.id, amountCents: 1000 } });
+  const payDraft = h.post({ action: 'recordInvoicePayment', body: { id: draft.id, amountCents: 1000, expectedSyncVersion: Number(draft.syncVersion) } });
   assert.equal(payDraft.ok, false);
   assert.match((payDraft.error as { message: string }).message, /Send the invoice/);
 
   const sent = entityOf(h.post({ action: 'createInvoice', body: { clientName: 'Cancel Co', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 50000 }], status: 'sent' } }));
-  h.post({ action: 'recordInvoicePayment', body: { id: sent.id, amountCents: 10000 } });
-  const cancel = h.post({ action: 'cancelInvoice', body: { id: sent.id } });
+  const sentPayment = h.post({ action: 'recordInvoicePayment', body: { id: sent.id, amountCents: 10000, expectedSyncVersion: Number(sent.syncVersion) } });
+  assert.equal(sentPayment.ok, true, JSON.stringify(sentPayment));
+  const cancel = h.post({ action: 'cancelInvoice', body: { id: sent.id, expectedSyncVersion: Number((sentPayment.entity as { entity: { syncVersion: number } }).entity.syncVersion) } });
   assert.equal(cancel.ok, false);
   assert.match((cancel.error as { message: string }).message, /recorded payments/);
 
   const paid = entityOf(h.post({ action: 'createInvoice', body: { clientName: 'Locked Co', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 50000 }], status: 'sent' } }));
-  h.post({ action: 'recordInvoicePayment', body: { id: paid.id, amountCents: 50000 } });
-  const edit = h.post({ action: 'updateInvoice', body: { id: paid.id, notes: 'x' } });
+  const paidSettle = h.post({ action: 'recordInvoicePayment', body: { id: paid.id, amountCents: 50000, expectedSyncVersion: Number(paid.syncVersion) } });
+  assert.equal(paidSettle.ok, true, JSON.stringify(paidSettle));
+  const edit = h.post({ action: 'updateInvoice', body: { id: paid.id, notes: 'x', expectedSyncVersion: Number((paidSettle.entity as { entity: { syncVersion: number } }).entity.syncVersion) } });
   assert.equal(edit.ok, false);
   assert.match((edit.error as { message: string }).message, /paid invoice cannot be edited/);
 });
@@ -491,8 +498,9 @@ test('invoice lifecycle rules are enforced server-side', () => {
 test('an invoice cannot be edited below the amount already paid', () => {
   const h = ready();
   const invoice = entityOf(h.post({ action: 'createInvoice', body: { clientName: 'Guard Co', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 100000 }], status: 'sent' } }));
-  h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 80000 } });
-  const response = h.post({ action: 'updateInvoice', body: { id: invoice.id, lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }] } });
+  const guardPayment = h.post({ action: 'recordInvoicePayment', body: { id: invoice.id, amountCents: 80000, expectedSyncVersion: Number(invoice.syncVersion) } });
+  assert.equal(guardPayment.ok, true, JSON.stringify(guardPayment));
+  const response = h.post({ action: 'updateInvoice', body: { id: invoice.id, lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }], expectedSyncVersion: Number((guardPayment.entity as { entity: { syncVersion: number } }).entity.syncVersion) } });
   assert.equal(response.ok, false);
   assert.match((response.error as { message: string }).message, /below the amount already paid/);
 });
@@ -521,7 +529,7 @@ test('settings round-trip and the invoice counter is shared', () => {
   const h = ready();
   const update = h.post({
     action: 'updateSettings',
-    body: { businessName: 'Gjini Studio', invoicePrefix: 'gj', businessEmail: 'billing@example.com', defaultInvoiceDueDays: 21, defaultTaxRateBasisPoints: 1600 },
+    body: { businessName: 'Gjini Studio', invoicePrefix: 'gj', businessEmail: 'billing@example.com', defaultInvoiceDueDays: 21, defaultTaxRateBasisPoints: 1600, expectedSyncVersion: 1 },
   });
   assert.equal(update.ok, true, JSON.stringify(update));
   const settings = h.post({ action: 'getSettings' }).data as Record<string, unknown>;
@@ -533,7 +541,7 @@ test('settings round-trip and the invoice counter is shared', () => {
   assert.equal(invoice.invoiceNumber, 'GJ-0001');
 
   // A second settings update must not clobber unrelated keys.
-  h.post({ action: 'updateSettings', body: { businessPhone: '+355 00' } });
+  h.post({ action: 'updateSettings', body: { businessPhone: '+355 00', expectedSyncVersion: 2 } });
   const after = h.post({ action: 'getSettings' }).data as Record<string, unknown>;
   assert.equal(after.businessName, 'Gjini Studio');
   assert.equal(after.businessPhone, '+355 00');
@@ -541,7 +549,7 @@ test('settings round-trip and the invoice counter is shared', () => {
 
 test('a settings key carrying a formula prefix is stored inert', () => {
   const h = ready();
-  h.post({ action: 'updateSettings', body: { businessName: '=IMPORTXML("x")' } });
+  h.post({ action: 'updateSettings', body: { businessName: '=IMPORTXML("x")', expectedSyncVersion: 1 } });
   const sheet = h.spreadsheet.getSheetByName('Finance Settings v1');
   assert.ok(sheet);
   let found = '';
@@ -679,6 +687,7 @@ test('a receipt is attached with metadata resolved from Drive, not from the requ
     fileName: 'totally-different.pdf',
     mimeType: 'image/png',
     size: 7,
+    expectedSyncVersion: Number(created.syncVersion),
   });
   assert.equal(response.ok, true);
   const entity = response.entity as { attachment: { fileId: string; fileName: string; mimeType: string; size: number }; syncVersion: number };
@@ -707,7 +716,7 @@ test('the audit log can be filtered to one record, server-side', () => {
 test('attaching a file Drive does not know fails with not_found and writes nothing', () => {
   const h = ready();
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Market', account: 'Cash' }));
-  const response = attachReceipt(h, { id: created.id, fileId: '1MissingDriveFile00000000001' });
+  const response = attachReceipt(h, { id: created.id, fileId: '1MissingDriveFile00000000001', expectedSyncVersion: Number(created.syncVersion) });
   assert.equal(response.ok, false);
   assert.equal((response.error as { code: string }).code, 'not_found');
   const reread = h.post({ action: 'getTransactions', params: { pageSize: '10', search: 'Market' } }).data as { items: { attachment?: unknown }[] };
@@ -717,7 +726,7 @@ test('attaching a file Drive does not know fails with not_found and writes nothi
 test('a Drive file of an unsupported type is refused', () => {
   const h = readyWithDrive({ '1MockExecutable000000000001': { name: 'installer.exe', mimeType: 'application/x-msdownload', size: 4_000_000 } });
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Software', account: 'Cash' }));
-  const response = attachReceipt(h, { id: created.id, fileId: '1MockExecutable000000000001' });
+  const response = attachReceipt(h, { id: created.id, fileId: '1MockExecutable000000000001', expectedSyncVersion: Number(created.syncVersion) });
   assert.equal(response.ok, false);
   assert.equal((response.error as { code: string }).code, 'unsupported_file_type');
 });
@@ -725,7 +734,7 @@ test('a Drive file of an unsupported type is refused', () => {
 test('a Drive file over the 25 MB limit is refused', () => {
   const h = readyWithDrive({ '1MockOversizedFile0000000001': { name: 'scan.pdf', mimeType: 'application/pdf', size: 26 * 1024 * 1024 } });
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Scan', account: 'Cash' }));
-  const response = attachReceipt(h, { id: created.id, fileId: '1MockOversizedFile0000000001' });
+  const response = attachReceipt(h, { id: created.id, fileId: '1MockOversizedFile0000000001', expectedSyncVersion: Number(created.syncVersion) });
   assert.equal(response.ok, false);
   assert.equal((response.error as { code: string }).code, 'upload_too_large');
 });
@@ -733,7 +742,7 @@ test('a Drive file over the 25 MB limit is refused', () => {
 test('an extension that does not match the Drive mime type is refused', () => {
   const h = readyWithDrive({ '1MockMismatchedExt000000001': { name: 'photo.pdf', mimeType: 'image/png', size: 1024 } });
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Photo', account: 'Cash' }));
-  const response = attachReceipt(h, { id: created.id, fileId: '1MockMismatchedExt000000001' });
+  const response = attachReceipt(h, { id: created.id, fileId: '1MockMismatchedExt000000001', expectedSyncVersion: Number(created.syncVersion) });
   assert.equal(response.ok, false);
   assert.equal((response.error as { code: string }).code, 'unsupported_file_type');
 });
@@ -754,7 +763,7 @@ test('attaching without the Drive scope reports config_missing', () => {
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Market', account: 'Cash' }));
   // Remove the Drive global to emulate a project that never granted the scope.
   h.context.DriveApp = undefined;
-  const response = attachReceipt(h, { id: created.id, fileId: '1MockReceipt0000000000000001' });
+  const response = attachReceipt(h, { id: created.id, fileId: '1MockReceipt0000000000000001', expectedSyncVersion: Number(created.syncVersion) });
   assert.equal(response.ok, false);
   assert.equal((response.error as { code: string }).code, 'config_missing');
 });
@@ -765,7 +774,7 @@ test('a receipt attach is refused on a stale version, and the newer one survives
   const before = Number(created.syncVersion ?? 1);
 
   // Somebody else attaches first, so the client's view is now stale.
-  const first = attachReceipt(h, { id: created.id, fileId: '1MockReceipt0000000000000001' });
+  const first = attachReceipt(h, { id: created.id, fileId: '1MockReceipt0000000000000001', expectedSyncVersion: before });
   assert.equal(first.ok, true);
   const after = (first.entity as { syncVersion: number }).syncVersion;
   assert.equal(after, before + 1);
@@ -785,7 +794,7 @@ test('a receipt detach is refused on a stale version, and the newer one survives
   const h = ready();
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Market', account: 'Cash' }));
   const before = Number(created.syncVersion ?? 1);
-  attachReceipt(h, { id: created.id, fileId: '1MockReceipt0000000000000001' });
+  attachReceipt(h, { id: created.id, fileId: '1MockReceipt0000000000000001', expectedSyncVersion: before });
 
   const stale = h.post({ action: 'detachReceipt', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, expectedSyncVersion: before } });
   assert.equal(stale.ok, false);
@@ -808,12 +817,12 @@ test('an update cannot turn a transfer into a self-transfer', () => {
 
   // Renaming the source to the destination would make the row a Cash -> Cash
   // transfer, which createTransaction_ refuses. The update path must refuse it too.
-  const viaAccount = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, account: 'Bank' } });
+  const viaAccount = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, account: 'Bank', expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(viaAccount.ok, false, 'renaming the source account must be refused');
   assert.equal((viaAccount.error as { code: string }).code, 'validation_failed');
 
   // Same thing via the destination side.
-  const viaDestination = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, destinationAccount: 'Cash' } });
+  const viaDestination = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, destinationAccount: 'Cash', expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(viaDestination.ok, false, 'renaming the destination account must be refused');
   assert.equal((viaDestination.error as { code: string }).code, 'validation_failed');
 
@@ -831,12 +840,12 @@ test('an update cannot break a currency exchange invariant', () => {
 
   // Setting the destination currency to the source currency makes the recorded
   // "exchange" meaningless, and the received amount would no longer match.
-  const sameCurrency = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, destinationCurrency: 'EUR' } });
+  const sameCurrency = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, destinationCurrency: 'EUR', expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(sameCurrency.ok, false);
   assert.equal((sameCurrency.error as { code: string }).code, 'validation_failed');
 
   // A zero or absent received amount would leave a lie on the ledger.
-  const badAmount = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, destinationAmountCents: 0 } });
+  const badAmount = h.post({ action: 'updateTransaction', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, destinationAmountCents: 0, expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(badAmount.ok, false);
   assert.equal((badAmount.error as { code: string }).code, 'validation_failed');
 
@@ -852,7 +861,7 @@ test('an invoice cannot be marked paid without a payment', () => {
 
   // Nothing has been paid. Writing "paid" here would make the invoice list
   // disagree with the outstanding total the dashboard is built from.
-  const forged = h.post({ action: 'updateInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, status: 'paid' } });
+  const forged = h.post({ action: 'updateInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, status: 'paid', expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(forged.ok, false, 'a client must not be able to declare an invoice paid');
   assert.equal((forged.error as { code: string }).code, 'validation_failed');
 });
@@ -860,12 +869,12 @@ test('an invoice cannot be marked paid without a payment', () => {
 test('an invoice with payments cannot be reverted to draft', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { clientName: 'Client Y', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }], status: 'sent' } }) as never) as Record<string, unknown>;
-  const paid = h.post({ action: 'recordInvoicePayment', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, amountCents: 4000, createTransaction: false } });
+  const paid = h.post({ action: 'recordInvoicePayment', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, amountCents: 4000, createTransaction: false, expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(paid.ok, true);
 
   // Reverting to draft would orphan the recorded payment: cancelling would then
   // be allowed and the money would stop being counted anywhere.
-  const revert = h.post({ action: 'updateInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, status: 'draft' } });
+  const revert = h.post({ action: 'updateInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, status: 'draft', expectedSyncVersion: Number((paid.entity as { entity: { syncVersion: number } }).entity.syncVersion) } });
   assert.equal(revert.ok, false, 'a paid invoice must not be reverted to draft');
   assert.equal((revert.error as { code: string }).code, 'validation_failed');
 });
@@ -874,7 +883,7 @@ test('a draft invoice can still be sent', () => {
   const h = ready();
   const created = entityOf(h.post({ action: 'createInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { clientName: 'Client Z', lineItems: [{ description: 'Work', quantityMilli: 1000, unitPriceCents: 10000 }] } }) as never) as Record<string, unknown>;
   assert.equal((created.status as string), 'draft');
-  const sent = h.post({ action: 'updateInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, status: 'sent' } });
+  const sent = h.post({ action: 'updateInvoice', actor: 'owner', source: 'web', requestId: 'req-1', body: { id: created.id, status: 'sent', expectedSyncVersion: Number(created.syncVersion) } });
   assert.equal(sent.ok, true, 'sending a draft is a legitimate edit');
   assert.equal((sent.entity as { status: string }).status, 'sent');
 });
