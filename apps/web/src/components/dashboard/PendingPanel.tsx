@@ -3,7 +3,7 @@ import { formatCents, isOpenStatus } from '@finance/engine';
 import type { DashboardPayload } from '@finance/engine';
 import { usePending } from '../../hooks/queries';
 import { initials, shortDate } from '../../lib/format';
-import { QueryLoading } from '../common/QueryState';
+import { SkeletonRows } from '../common/Skeleton';
 import type { PageKey } from '../../app/router';
 import { useI18n } from '../../i18n';
 
@@ -32,7 +32,7 @@ export function PendingPanel({ data, onNavigate }: { data: DashboardPayload; onN
         <span>{usd ? t('pending.withUsd', { value: formatCents(usd, 'USD') }) : t('pending.noUsd')}</span>
       </div>
       {pending.isLoading ? (
-        <QueryLoading label={t('pending.loading')} />
+        <SkeletonRows count={2} h={45} />
       ) : (
         open.slice(0, 2).map((p, i) => (
           <div className="person" key={p.id}>

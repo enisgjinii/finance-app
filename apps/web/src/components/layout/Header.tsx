@@ -4,6 +4,8 @@ import { todayLine } from '../../lib/format';
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../lib/theme';
 
+const IS_MAC = typeof navigator === 'undefined' || /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
 export function Header({
   page,
   query,
@@ -34,17 +36,17 @@ export function Header({
         <div className="search">
           <Search size={16} />
           <input aria-label={t('header.searchAria')} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder={t('header.search')} />
-          <kbd>⌘ K</kbd>
+          <kbd>{IS_MAC ? '⌘ K' : 'Ctrl K'}</kbd>
         </div>
         <button
-          className="icon-btn lang-toggle"
+          className="icon-btn lang-toggle keep"
           title={t('header.langAria')}
           aria-label={t('header.langAria')}
           onClick={() => setLocale(locale === 'en' ? 'sq' : 'en')}
         >
           {locale === 'en' ? 'SQ' : 'EN'}
         </button>
-        <button className="icon-btn" title={t('header.themeAria')} aria-label={t('header.themeAria')} onClick={toggleTheme}>
+        <button className="icon-btn theme-toggle keep" title={t('header.themeAria')} aria-label={t('header.themeAria')} onClick={toggleTheme}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
         </button>
         <button className="icon-btn" title={t('header.commandMenu')} onClick={onOpenPalette}>

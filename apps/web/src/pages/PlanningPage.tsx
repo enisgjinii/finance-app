@@ -21,6 +21,24 @@ export function PlanningPage({ notify, onAdd }: PageProps) {
   const limitTotal = budget.data ? sumCents(budget.data.categories.map((c) => c.limitCents)) : 0;
   const spentTotal = budget.data ? sumCents(budget.data.categories.map((c) => c.spentCents)) : 0;
 
+  if (carGoal.isPending || debts.isPending)
+    return (
+      <section className="page" aria-busy="true">
+        <div className="page-title">
+          <div>
+            <span className="label">{t('planning.eyebrow')}</span>
+            <h2>{t('planning.title')}</h2>
+          </div>
+        </div>
+        <div className="business-grid">
+          {[0, 1, 2].map((i) => (
+            <div className="sk-metric" key={i} style={{ minHeight: 140 }} />
+          ))}
+        </div>
+        <div className="sk-panel" style={{ marginTop: 12 }} />
+      </section>
+    );
+
   return (
     <section className="page">
       <div className="page-title">

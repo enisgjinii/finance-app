@@ -20,7 +20,23 @@ export function BusinessPage({ query, onAdd }: PageProps) {
   const pending = usePending();
   const settings = readSettings();
 
-  if (dashboard.isPending) return <QueryLoading label={t('business.loading')} />;
+  if (dashboard.isPending)
+    return (
+      <section className="page" aria-busy="true">
+        <div className="page-title">
+          <div>
+            <span className="label">{t('business.eyebrow')}</span>
+            <h2>{t('business.title')}</h2>
+          </div>
+        </div>
+        <div className="business-grid">
+          {[0, 1, 2].map((i) => (
+            <div className="sk-metric" key={i} style={{ minHeight: 140 }} />
+          ))}
+        </div>
+        <div className="sk-panel" />
+      </section>
+    );
   if (dashboard.isError) return <QueryError error={dashboard.error} />;
 
   const data = dashboard.data;

@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import type { PageProps } from '../app/router';
 import { useAccounts } from '../hooks/queries';
 import { AccountCard } from '../components/accounts/AccountCard';
-import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { QueryError } from '../components/common/QueryState';
 import { useI18n } from '../i18n';
 
 export function AccountsPage({ onAdd }: PageProps) {
@@ -22,7 +22,11 @@ export function AccountsPage({ onAdd }: PageProps) {
         </button>
       </div>
       {accounts.isPending ? (
-        <QueryLoading label={t('accounts.loading')} />
+        <div className="account-grid">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div className="sk-panel" style={{ height: 150 }} key={i} />
+          ))}
+        </div>
       ) : accounts.isError ? (
         <QueryError error={accounts.error} />
       ) : accounts.data.length ? (

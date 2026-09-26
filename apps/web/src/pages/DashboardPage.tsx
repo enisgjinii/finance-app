@@ -7,7 +7,8 @@ import { HeroSection } from '../components/dashboard/HeroSection';
 import { Metric } from '../components/dashboard/Metric';
 import { PendingPanel } from '../components/dashboard/PendingPanel';
 import { TransactionRow } from '../components/common/TransactionRow';
-import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { DashboardSkeleton } from '../components/common/Skeleton';
+import { QueryError } from '../components/common/QueryState';
 import { readSettings } from '../lib/settings';
 import { monthLabel } from '../lib/format';
 import { useI18n } from '../i18n';
@@ -24,7 +25,7 @@ export function DashboardPage({ scope, setScope, onNavigate }: PageProps) {
   const dashboard = useDashboard();
   const settings = readSettings();
 
-  if (dashboard.isPending) return <QueryLoading label={t('dashboard.readingSheet')} />;
+  if (dashboard.isPending) return <DashboardSkeleton />;
   if (dashboard.isError) return <QueryError error={dashboard.error} />;
 
   const data = dashboard.data;
