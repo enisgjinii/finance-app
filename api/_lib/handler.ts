@@ -598,17 +598,17 @@ async function handleMutation(req: GatewayRequest, config: GatewayConfig, deps: 
 
   const match = path.match(route.pattern);
   const entityId = match?.[1] ? decodeURIComponent(match[1]) : undefined;
-  let body = { ...(req.body && typeof req.body === 'object' ? req.body : {}) } as Record<string, unknown>;
-  if (entityId) body.id = entityId;
+  const rawBody = { ...(req.body && typeof req.body === 'object' ? req.body : {}) } as Record<string, unknown>;
 
   // A client may send the idempotency key in the body or as a header; the header
   // wins because it survives a body rewrite by an interceptor.
   const headerKey = req.headers['idempotency-key'];
-  if (headerKey) body.idempotencyKey = headerKey;
+  if (headerKey) rawBody.idempotencyKey = headerKey;
 
   const schema = (WRITE_REQUEST_SCHEMAS as Record<string, { safeParse: (v: unknown) => { success: true; data: unknown } | { success: false; error: { issues: { path: (string | number)[]; message: string }[] } } }>)[route.key];
+  let body: Record<string, unknown>;
   if (schema) {
-    const parsed = schema.safeParse(body);
+    const parsed = schema.safeParse(rawBody);
     if (!parsed.success) {
       throw gatewayError(
         400,
@@ -618,7 +618,17 @@ async function handleMutation(req: GatewayRequest, config: GatewayConfig, deps: 
       );
     }
     body = parsed.data as Record<string, unknown>;
+  } else {
+    body = rawBody;
   }
+
+  // The route's entity id is authoritative and belongs to the URL, never the
+  // body. Re-applying it AFTER validation is what makes this safe: a spoofed
+  // body `id` can never win (the schema strips it and this overwrites it), and a
+  // schema that deliberately omits `id` can never silently drop the record this
+  // route targets. It therefore reaches Apps Script exactly once, always the
+  // URL's value.
+  if (entityId) body.id = entityId;
 
   const result = await callWrite(
     { action: route.key, body, actor: identity.actor, source: req.source ?? (identity.actor === 'owner-native' ? 'mobile' : 'web'), requestId },

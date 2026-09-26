@@ -234,6 +234,48 @@ test('the entity id comes from the URL, not the body', async () => {
   assert.equal(calls[0].body?.id, 'tx_abc123', 'the URL wins');
 });
 
+test('the URL entity id is authoritative for every mutating route, exactly once', async () => {
+  // Route identity belongs to the URL. The body must never win, an absent body
+  // id must not lose the target, and a percent-encoded id must arrive decoded.
+  const cases: { label: string; method: string; path: string; body: Record<string, unknown>; want: string }[] = [
+    { label: 'update transaction', method: 'PATCH', path: '/api/finance/transactions/tx_1', body: { amountCents: 500 }, want: 'tx_1' },
+    { label: 'void transaction', method: 'POST', path: '/api/finance/transactions/tx_2/void', body: { reason: 'dup' }, want: 'tx_2' },
+    { label: 'update invoice', method: 'PATCH', path: '/api/finance/invoices/inv_1', body: { notes: 'x' }, want: 'inv_1' },
+    { label: 'invoice payment', method: 'POST', path: '/api/finance/invoices/inv_2/payment', body: { amountCents: 100 }, want: 'inv_2' },
+    { label: 'update debt', method: 'PATCH', path: '/api/finance/debts/debt_1', body: { note: 'x' }, want: 'debt_1' },
+    { label: 'update pending', method: 'PATCH', path: '/api/finance/pending/pend_1', body: { note: 'x' }, want: 'pend_1' },
+    { label: 'update client', method: 'PATCH', path: '/api/finance/clients/cli_1', body: { name: 'X' }, want: 'cli_1' },
+    { label: 'update recurring', method: 'PATCH', path: '/api/finance/recurring/rec_1', body: { name: 'X' }, want: 'rec_1' },
+    { label: 'encoded url id', method: 'PATCH', path: '/api/finance/transactions/tx%2Fencoded_1', body: { amountCents: 100 }, want: 'tx/encoded_1' },
+  ];
+  for (const entry of cases) {
+    const { calls, fetchImpl } = stubUpstream();
+    const response = await handleGateway(
+      req({ method: entry.method, path: entry.path, headers: sessionCookieFor(), body: entry.body }),
+      deps({ fetchAppsScript: fetchImpl }),
+    );
+    assert.equal(response.status, 200, `${entry.label}: ${JSON.stringify(response.body)}`);
+    assert.equal(calls.length, 1, `${entry.label}: exactly one upstream call`);
+    assert.equal(calls[0].body?.id, entry.want, `${entry.label}: the URL id reaches Apps Script`);
+  }
+});
+
+test('a spoofed body id cannot override the URL id on any update route', async () => {
+  const routes: { method: string; path: string; body: Record<string, unknown>; urlId: string }[] = [
+    { method: 'PATCH', path: '/api/finance/transactions/tx_real', body: { amountCents: 100 }, urlId: 'tx_real' },
+    { method: 'PATCH', path: '/api/finance/invoices/inv_real', body: { notes: 'x' }, urlId: 'inv_real' },
+    { method: 'PATCH', path: '/api/finance/clients/cli_real', body: { name: 'X' }, urlId: 'cli_real' },
+  ];
+  for (const route of routes) {
+    const { calls, fetchImpl } = stubUpstream();
+    await handleGateway(
+      req({ method: route.method, path: route.path, headers: sessionCookieFor(), body: { ...route.body, id: 'EVIL_TARGET' } }),
+      deps({ fetchAppsScript: fetchImpl }),
+    );
+    assert.equal(calls[0].body?.id, route.urlId, 'the URL id must overwrite any body id');
+  }
+});
+
 test('an idempotency header is forwarded and overrides the body value', async () => {
   const { calls, fetchImpl } = stubUpstream();
   await handleGateway(
@@ -396,18 +438,20 @@ test('upstream failure falls back to stale data (200 + x-finance-stale)', async 
   assert.deepEqual((response.body as { data: unknown }).data, { totalBalance: { EUR: 246920 } });
 });
 
-test('concurrent identical reads coalesce into one upstream call', async () => {
+test('concurrent identical reads are NOT coalesced — correctness beats dedup', async () => {
+  // Request-level read deduplication was deliberately removed. Joining another
+  // request's in-flight read can return a pre-write snapshot as the freshest
+  // data after a mutation completes elsewhere, which is a financial-correctness
+  // hazard. Each read therefore makes its own upstream call.
   let hits = 0;
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolveGate) => {
     release = resolveGate;
   });
-  // The upstream stays pending until BOTH requests have been issued, so a
-  // failure to coalesce is observable as two hits rather than a hang.
   const fetchImpl = (async () => {
     hits += 1;
     await gate;
-    return new Response(JSON.stringify({ ok: true, data: { hello: 1 } }));
+    return new Response(JSON.stringify({ ok: true, data: { totalBalance: { EUR: 1 } } }));
   }) as unknown as typeof fetch;
 
   const d = deps({ fetchAppsScript: fetchImpl, cache: createMemoryCache() });
@@ -415,9 +459,33 @@ test('concurrent identical reads coalesce into one upstream call', async () => {
   const second = handleGateway(req({ headers: sessionCookieFor() }), d);
   release?.();
   const [a, b] = await Promise.all([first, second]);
-  assert.equal(hits, 1);
+  assert.equal(hits, 2, 'no unsafe coalescing: both reads reach upstream');
   assert.equal(a.status, 200);
-  assert.equal((b.body as { data: { hello: number } }).data.hello, 1);
+  assert.equal(b.status, 200);
+});
+
+test('a read after a successful write never serves a pre-write cached snapshot', async () => {
+  // Guards the write-between-reads hazard the old dedup test masked: a mutation
+  // must invalidate the cache so the following read reflects the new state.
+  const cache = createMemoryCache();
+  let balance = { EUR: 100 };
+  const fetchImpl = (async (_input: unknown, init?: RequestInit) => {
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    if (body.action === 'getDashboard') return new Response(JSON.stringify({ ok: true, data: { totalBalance: balance } }));
+    // A write mutates the upstream balance.
+    balance = { EUR: 250 };
+    return new Response(JSON.stringify({ ok: true, entity: {}, replayed: false }));
+  }) as unknown as typeof fetch;
+  const d = () => deps({ fetchAppsScript: fetchImpl, cache });
+
+  await handleGateway(req({ headers: sessionCookieFor() }), d());
+  await handleGateway(
+    req({ method: 'POST', path: '/api/finance/transactions', headers: sessionCookieFor(), body: { type: 'expense', amountCents: 150, date: '2026-09-26', description: 'x', account: 'Cash' } }),
+    d(),
+  );
+  const after = await handleGateway(req({ headers: sessionCookieFor() }), d());
+  const data = (after.body as { data: { totalBalance: { EUR: number } } }).data;
+  assert.equal(data.totalBalance.EUR, 250, 'the write must not be followed by a stale balance');
 });
 
 test('unauthenticated requests can never read the cache', async () => {
