@@ -1,21 +1,120 @@
 # Finance Tracker — Master
 
-Private personal + sole-proprietor finance workspace for Enis Gjini B.I.
+Private personal + sole-proprietor finance platform for Enis Gjini B.I.
+Google Sheet → Apps Script → secure gateway → React web, Expo mobile, and an MCP
+server for ChatGPT, Cursor, Claude Code and OpenCode.
 
-## Run the web slice
+**One finance implementation.** Every surface — web, mobile, MCP — calls the same
+gateway, which calls the same Apps Script layer. Nothing is reimplemented per
+client.
+
+## What it does
+
+- **Reads** the real workbook: dashboard, transactions, accounts, pending
+  payments, debts, budget, car goal, analytics, clients, invoices.
+- **Writes** safely: transactions, pending payments, debts, budget limits, car
+  goal, clients, invoices, recurring rules, settings — with idempotency,
+  optimistic concurrency, void-instead-of-delete, an audit trail and a
+  spreadsheet-formula-injection guard.
+- **Analyses** in integer cents: YTD and savings rate, 30/90/180-day rolling
+  figures, receivables aging, budget utilization, cash runway, projected
+  end-of-month cash, car-goal projection, income by client/project, expense by
+  category.
+- **Forecasts** 7/30/90 days, labelling every line `known` or `estimated` and
+  reporting how much of the horizon is backed by real data.
+- **Invoices** with exact cent arithmetic, sequential numbering, partial
+  payments, one linked income transaction on settlement, and a print-friendly A4
+  view.
+- **MCP** tools and resources for AI clients, with per-client scopes.
+- **Offline-first mobile** with a mutation queue that cannot double-submit.
+
+## Quick start
 
 ```bash
 npm install
-npm run dev:web
+cp .env.example .env      # fill in APPS_SCRIPT_URL / APPS_SCRIPT_API_TOKEN
+npm run dev:web           # http://localhost:5173
 ```
 
-The current slice is populated from a verified snapshot of `Finance Tracker — Master.xlsx`. It is not yet live-synced to Google Sheets; complete the Apps Script read-only adapter before enabling mutations.
+For UI work with no backend, set `VITE_DATA_SOURCE=mock` in
+`apps/web/.env.local` — a complete in-memory backend with real mutations.
 
-## Build the mobile shell
+## Verify everything
 
 ```bash
-npm --workspace apps/mobile install
-npm --workspace apps/mobile run start
+npm run verify            # typecheck + 357 tests + web build + mobile typecheck
 ```
 
-An Android build requires the normal Expo/Android toolchain; no Play Store dependency is used.
+Individually:
+
+```bash
+npm run typecheck         # every workspace
+npm test                  # engine, validation, client, gateway, Apps Script, MCP, web, mobile
+npm run build:web         # production web build
+npm run typecheck:mobile  # Expo typecheck
+```
+
+## Layout
+
+```text
+api/                    Vercel serverless gateway
+  _lib/                   handler, config, session, google, apps-script, cache,
+                          rate-limit, logger, mcp-session
+  finance/  auth/  mcp/   catch-all entry points
+apps/
+  web/                   React + Vite + TanStack Query
+  mobile/                Expo (expo-router, SQLite, secure-store)
+  mcp-server/            MCP: stdio + Streamable HTTP
+packages/
+  finance-engine/        integer-cent money, analytics, forecast, invoice maths
+  validation/            Zod wire contracts, the error model, action registries
+  sheets-client/         the one typed client (gateway + mock transports)
+  types/                 re-exports of the engine's domain types
+google-apps-script/
+  Lib.gs                 pure logic, unit-tested from Node
+  Code.gs                router, LockService, idempotency, audit, sheet access
+tests/
+  gateway/               76 tests
+  apps-script/           81 tests against the real deployed sources
+  web/                   drive-id parsing, i18n parity, mock + live browser checks
+  mobile/                the offline write-queue retry policy
+docs/                    architecture, write model, sheet map, security, MCP, …
+```
+
+## Safety properties
+
+- Money is integer cents end to end; EUR and USD are never converted.
+- The browser and the phone never hold the Apps Script URL or token. The phone
+  holds only the session cookie, in the device keystore, behind a biometric gate.
+- A receipt is attached by Drive id; the name, type and size are resolved from
+  Drive server-side, so a client cannot assert something untrue about a file.
+- Writes require an owner session, are scope-checked, CSRF-checked,
+  rate-limited and gated by `FINANCE_WRITES_ENABLED` (default **off**).
+- Repeating a write with the same idempotency key never duplicates it.
+- A stale `syncVersion` returns `409` instead of overwriting.
+- Nothing financial is ever deleted — voided and cancelled rows are retained.
+- Every written string is neutralized against spreadsheet formula injection.
+- Logs contain a request id, a route, a status and a duration. Nothing else.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [architecture.md](docs/architecture.md) | layers, data flow, derived reads, performance, testing |
+| [write-model.md](docs/write-model.md) | the nine-step mutation flow, idempotency, versions, kill switch |
+| [sheet-map.md](docs/sheet-map.md) | every sheet, its read/write policy, every app-managed column |
+| [security.md](docs/security.md) | threat model, controls, secrets, maintenance and recovery |
+| [google-sheets-integration.md](docs/google-sheets-integration.md) | Apps Script setup, redeploying, verification |
+| [mcp.md](docs/mcp.md) | tools, resources, scopes, local + remote connection |
+| [invoices.md](docs/invoices.md) | invoice model, money rules, workflow, PDF |
+| [deployment.md](docs/deployment.md) | Vercel, OAuth, MCP and mobile deployment |
+
+## Before the first production write
+
+1. Deploy `Lib.gs` + `Code.gs` and create a **new version** of the Web App.
+2. Run `setupWorkbook_` once.
+3. Deploy with `FINANCE_WRITES_ENABLED=false`; confirm login and reads.
+4. Set `FINANCE_WRITES_ENABLED=true`; create one transaction and verify it in
+   `Finance Tx v1`.
+5. **Rotate the Apps Script token** — the pre-gateway token was in the browser
+   bundle. See [docs/security.md](docs/security.md).

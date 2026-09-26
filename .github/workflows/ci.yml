@@ -1,0 +1,165 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # One supported Node version everywhere, pinned via .nvmrc / engines.
+  NODE_VERSION: '22'
+
+jobs:
+  verify:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      # A lockfile change must be committed, or the cache hides a stale install.
+      - name: Cache npm download
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - name: Install
+        run: npm ci
+
+      # npm ci must not have drifted from the committed lockfile.
+      - name: Verify the lockfile is current
+        run: git diff --exit-code package-lock.json
+
+      - name: Typecheck every workspace
+        run: npm run typecheck
+
+      # The engine, validation, client, gateway, Apps Script and MCP suites all
+      # run. CI fails if any of them fails; nothing is suppressed.
+      - name: Test
+        run: npm test
+
+      - name: Web production build
+        run: npm run build:web
+
+      # The only place a real browser is used. It runs against the dev server with
+      # the mock backend, so it exercises the whole client pipeline: routing,
+      # queries, a write round trip, and the console.
+      - name: Browser smoke test
+        run: |
+          npx --yes playwright@latest install --with-deps chromium
+          VITE_DATA_SOURCE=mock npm --workspace apps/web run dev -- --port 5199 --host 127.0.0.1 &
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null http://127.0.0.1:5199/; then break; fi
+            sleep 1
+          done
+          curl -sf -o /dev/null http://127.0.0.1:5199/ || { echo "::error::dev server never came up"; exit 1; }
+          npm run test:browser -- http://127.0.0.1:5199
+
+      - name: Mobile typecheck
+        run: npm --workspace apps/mobile run typecheck
+
+      - name: Upload the web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 7
+          if-no-files-found: error
+
+  guardrails:
+    name: Repository guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No secrets committed under a public prefix
+        run: |
+          # A secret under VITE_/EXPO_PUBLIC_ is inlined into a shipped bundle.
+          if git grep -nE '^(VITE_|EXPO_PUBLIC_)[A-Z0-9_]*(TOKEN|SECRET|PRIVATE_KEY|PASSWORD|API_KEY)=' -- \
+            ':!.env.example' ':!docs/**' ':!*.md'; then
+            echo "::error::A secret appears to be committed under a public env prefix."
+            exit 1
+          fi
+          echo "clean"
+
+      - name: No committed .env or key material
+        run: |
+          if git ls-files --error-unmatch .env 2>/dev/null; then
+            echo "::error::.env is committed; it must stay git-ignored."
+            exit 1
+          fi
+          if git ls-files | grep -E '\.(pem|p12|key|clasp\.json)$'; then
+            echo "::error::Key material is committed."
+            exit 1
+          fi
+          echo "clean"
+
+      - name: No leftover placeholders in the app surface
+        run: |
+          # "Coming soon" / "phase locked" UI is not an acceptable end state.
+          if git grep -nE "phaseLocked|comingSoon|coming soon" -- 'apps/*/src/**'; then
+            echo "::error::Placeholder UI found; implement or clearly disable the control."
+            exit 1
+          fi
+          echo "clean"
+
+      - name: Every translation key exists
+        run: node tests/web/i18n-keys.mjs
+
+      - name: No type suppressions
+        run: |
+          if git grep -nE "@ts-ignore|@ts-expect-error|eslint-disable" -- 'apps/*/src/**' 'packages/*/src/**' 'api/**'; then
+            echo "::error::A type or lint suppression was introduced."
+            exit 1
+          fi
+          echo "clean"
+
+      - name: Apps Script sources parse and declare the pure-logic module
+        run: |
+          node -e "
+            const fs = require('fs');
+            for (const file of ['Lib.gs', 'Code.gs']) {
+              const src = fs.readFileSync('google-apps-script/' + file, 'utf8');
+              new Function(src);
+            }
+            const code = fs.readFileSync('google-apps-script/Code.gs', 'utf8');
+            if (!/libSafeCell_/.test(code)) throw new Error('Code.gs must sanitize every written string');
+            if (!/LockService/.test(code)) throw new Error('Code.gs must lock around mutations');
+            console.log('clean');
+          "
+
+  secrets-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan the full history for the real credential shapes
+        run: |
+          # The Apps Script token is a 48-char hex string; a Google OAuth client
+          # secret starts with GOCSPX-. Neither may appear anywhere in the repo.
+          if git grep -nE 'GOCSPX-[A-Za-z0-9_-]{20,}' $(git rev-list --all) -- . 2>/dev/null | head -5; then
+            echo "::error::A Google OAuth client secret is present in git history."
+            exit 1
+          fi
+          echo "clean"

@@ -1,91 +1,141 @@
-# Finance Tracker — Master architecture
+# Architecture
 
-## Phase 2 decision (current)
-
-The canonical store remains the existing Google Sheet. Phase 2 replaced the prototype's seed data with a **read-only integration layer**:
+## Shape
 
 ```text
 Google Sheet (Finance Tracker — Master)
-      ↓  batched getValues() reads, header-verified, 5-min cache
-google-apps-script/Code.gs     Apps Script Web App (doGet/doPost router, token auth)
-      ↑  server-to-server only — the token lives in gateway env, never the browser
-api/_lib + api/{finance,auth}  Vercel gateway: owner session + read-only allowlist
-      ↑  httpOnly session cookie (Google Sign-In → OWNER_EMAIL check)
-packages/sheets-client         typed transport; Zod-validated responses; no action names leak upward
-      ↓  financeApi.dashboard.get() / transactions.list() / accounts.list() / ...
-apps/web                       React + Vite + TanStack Query
-packages/finance-engine        integer-cent math + the 8 canonical calculators (unit tested)
-packages/validation            Zod wire contracts shared by client & future server tests
-packages/types                 re-exports of engine domain types
-apps/mobile                    Expo shell; reuses engine/sheets-client (no screen work yet)
+      ↓  batched getValues / getDisplayValues, header-verified
+google-apps-script/Lib.gs      pure logic, unit-tested from Node
+google-apps-script/Code.gs     doGet/doPost router, LockService, idempotency, audit
+      ↑  server-to-server only — the token lives in gateway env, never in a client
+api/_lib/handler.ts            the gateway: one pure request→response function
+      ↑  httpOnly session cookie (web + mobile)  |  Bearer + scopes (remote MCP)
+packages/sheets-client         the one typed client: validated reads and writes
+      ↓
+apps/web  (React + Vite + TanStack Query)      apps/mobile (Expo)
+apps/mcp-server (stdio + Streamable HTTP)
+      ↓
+packages/validation            Zod wire contracts — the single schema source
+packages/finance-engine        integer-cent math, analytics, forecast, invoices
+packages/types                 re-exports of the engine's domain types
 ```
 
-Phase A (security) added the gateway + owner authentication layer — see [docs/phase-a-security-plan.md](./phase-a-security-plan.md) and [docs/security.md](./security.md). The Apps Script token is no longer present in the browser bundle.
-
-**Writes are deliberately not implemented.** The Sheet stays untouched until the read-only figures below are verified against it:
-
-- Total balance (EUR and USD separately)
-- Monthly spending
-- Pending EUR · Pending USD
-- Debt remaining
-- Car goal progress
-- Income totals (YTD, freelance + contracting, 6-month average)
-
-Only after all of these match will an idempotent append/update path be added behind an explicit `integrationMode` setting and audit log.
+**There is exactly one finance implementation.** The web app, the mobile app and
+the MCP server all call `handleGateway`. None of them reimplements a calculation
+or a mutation rule.
 
 ## Layers and boundaries
 
-- **UI components never call the Apps Script URL or mention `?action=…`.** They use `financeApi.*` via TanStack Query hooks (`src/hooks/queries.ts`). The transport (`packages/sheets-client/src/transports/http.ts`) is the only place that knows the wire format, and it is swappable — an OAuth-backed transport can replace it without touching pages.
-- **All financial math lives in `packages/finance-engine`.** Money is accumulated as integer cents; floats are converted once at the boundary (`toCents`). Pages only format results.
-- **Response validation is centralized** in `packages/validation` (Zod). A changed sheet layout surfaces as a specific `sheet_mismatch` error state in the UI, never as garbage numbers.
-- **Data source modes** are env-controlled (`apps/web/src/lib/env.ts`): `VITE_DATA_SOURCE=sheets` (default, production) or `mock` (fixtures quarantined inside `sheets-client`'s mock transport; unreachable in sheets mode).
+- **UI never names an Apps Script action.** Components use the typed client.
+  The only code that knows the Apps Script action names and the token is
+  `api/_lib/apps-script.ts` and `google-apps-script/Code.gs`.
+- **All financial math lives in `packages/finance-engine`.** Integer cents
+  throughout; floats appear only at a human input boundary and in a Sheet's
+  `Shuma` display cell. Pages format; they never compute.
+- **Every wire shape is validated** in `packages/validation` — requests on the
+  way out, responses on the way back, at both the gateway and the client. A
+  changed sheet layout surfaces as a typed `sheet_mismatch`, never as garbage
+  numbers.
+- **The gateway is the only trust boundary that matters.** It authenticates,
+  scopes, rate-limits, validates, caches, and forwards. The Apps Script layer
+  re-validates independently: two independent checks, not one.
+
+## Data source modes
+
+`VITE_DATA_SOURCE` selects the transport in the web app: `sheets` (default,
+production) or `mock`. Mock mode runs a complete in-memory backend implementing
+the same contract — including mutations, the derived reads and the error codes —
+so local UI work exercises the whole pipeline. It is unreachable in production
+unless the variable is explicitly set to `mock`, and the Settings page states
+which mode is active.
 
 ## Data rules
 
-- EUR and USD are aggregated separately; no implicit conversion is performed, ever.
-- Transfers, card holds (pending authorizations), and currency exchange are excluded from income/spending totals.
-- Refunds offset spending.
-- `Llogaritë v2` rows with `Në total? = PO` alone define "Total money".
-- Legacy rows without IDs receive deterministic compatibility IDs (sha256 of sheet+row+date+account+description+amount+currency, `legacyId_` in Apps Script). IDs are derived per-request and are **never written back** during Phase 2.
-- Every new record (Phase 3) will carry a UUID, request/idempotency key, createdAt, updatedAt, source, and syncVersion.
-- Financial conflicts are reviewable; amounts are never silently overwritten.
+- EUR and USD are aggregated separately. **No implicit conversion, ever.** A
+  currency exchange is an explicit transaction that requires the user to supply
+  the rate they actually got.
+- Transfers, card holds, currency exchanges and reconciliations are never
+  income or spending. Refunds offset spending.
+- Voided and cancelled records are excluded from every figure but retained in the
+  sheet.
+- `Llogaritë v2` rows with `Në total? = PO` define "Total money".
+- Legacy rows receive deterministic compatibility ids derived per request and
+  never written back.
+- App-managed records carry `ID`, `IdempotencyKey`, `SyncVersion`, created/updated
+  timestamps, `source` and `actor`.
 
-## Apps Script read model (deployed shape: single `Code.gs`)
+## Derived reads — computed in the gateway, not in Apps Script
 
-- Router in `doGet/doPost` with token auth (`API_TOKEN` Script Property), JSON error envelopes, and a 60-second `CacheService` response cache keyed on action+params — identical requests within the window never touch the Sheet.
-- Ledger reads are batched `getValues`/`getDisplayValues` bounded by the real populated range (`findLastNonEmptyRow_`). The Dashboard parses only the **tail window** (last 5,000 rows — the ledger is append-chronological, so current/previous month and recents always live there); `getTransactions` parses the full ledger with FNV-1a legacy ids (no per-row crypto) and caches each page/params result.
-- Verified workbook coordinates: accounts start row 3, pending row 4, debts row 6; Budget/car-goal/analytics read fixed `Buxheti` cells; currency inferred from the display string (`$` → USD); `Tipi` values map through the real vocabulary (`rimburs→refund`, `rezervim→cardHold`, `hyrje→income`, `shpenzime/provizion→expense`, valutë → `currencyExchange`).
-- Formula-heavy sheets (Ballina, Analitika, Abonimet v2) and account import sheets are never read or written.
-- Phase-2 measured behavior: dashboard totals derive exactly from the Sheet (€2,469.20 live snapshot), EUR/USD buckets stay separate.
+Apps Script has a ~60 s execution ceiling and an expensive per-call overhead, so
+it returns *raw* data and the gateway derives the rest in `finance-engine`:
 
-**Redeploy requirement:** repo `google-apps-script/Code.gs` is the source of truth — every change needs "New version" in Deploy → Manage deployments.
+| Endpoint | Derives |
+|---|---|
+| `GET /api/finance/overview` | balances, available money, month flow, receivables, debt, budget health, write capability |
+| `GET /api/finance/analytics-live` | YTD + savings rate, 30/90/180-day rolling, receivables aging, budget utilization, cash runway, projected end-of-month, car-goal projection, income/expense breakdowns |
+| `GET /api/finance/forecast` | 7/30/90-day projection with every line labelled `known` or `estimated` plus a confidence figure |
+| `GET /api/finance/search` | bounded, grouped search across six entity kinds |
+| `GET /api/finance/health` | write capability, configuration problems, app-sheet presence |
 
-## Security
+Apps Script exposes one extra read, `getForecastInput`, which returns the raw
+inputs the forecast needs, so the derivation itself stays in the engine and is
+unit-tested there.
 
-- V1 auth is a shared token checked in constant time against Script Properties. Token accepted from POST body, `Authorization: Bearer`, or `?token=` query param — designed so a Google OAuth check can replace `isAuthorized_()` alone.
-- Logs contain action names and error codes only: never amounts, tokens, IBAN/SWIFT, private IDs or notes.
-- Bank metadata from `Informacionet` is never serialized into responses.
+## Performance
 
-## Web structure (post-refactor)
+- **Batched, bounded reads.** One `getValues` + one `getDisplayValues` per sheet
+  region, bounded by the real populated range (`findLastNonEmptyRow_`).
+- **Tail-window dashboard.** The ledger is append-chronological, so the current
+  month, the previous month and the recent tail all live in the last N rows.
+  Only that window is parsed for dashboard/analytics work.
+- **Cheap ids.** FNV-1a lanes instead of SHA-256 for the 50k legacy ids — the
+  same deterministic result with no host crypto call per row.
+- **Three cache layers.** Apps Script `CacheService` (60 s, generation-scoped),
+  the gateway process (4 min fresh, 15 min stale fallback), and TanStack Query
+  (30–60 s). Concurrent identical reads coalesce into one upstream call.
+- **One dashboard payload.** The dashboard is one aggregated read, not one call
+  per card.
+- **A stale fallback beats an error screen.** If the upstream times out after the
+  fresh window expires, the last known payload is served with
+  `X-Finance-Stale: 1` rather than showing a failure.
 
-```text
-apps/web/src/
-  app/          App.tsx (shell), router.tsx (page registry)
-  pages/        Dashboard, Transactions, Accounts, Business, Planning, Invoices, Settings
-  components/   layout/ dashboard/ transactions-related common/ accounts/
-  hooks/        queries.ts (TanStack Query), useToast.ts
-  lib/          env, queryClient, describeError, format, settings (local estimates only)
-  services/     financeApi.ts (transport selection by env)
-```
+## Request flow — read
 
-TanStack Query policy: dashboard staleTime 30s; lists 60s; transactions keys include page + every filter (with `keepPreviousData` so paging never flashes); error states are specific (`lib/describeError.ts`), carry a Retry action, and never say “Something went wrong”.
+1. SPA: `GET /api/finance/dashboard` (cookie attached, same origin).
+2. Gateway: rate limit → identify → owner check → cache lookup (strictly *after*
+   authentication) → upstream `GET …/exec?action=getDashboard&token=…`.
+3. Apps Script: token check → `CacheService` → sheet reads → `{ok:true,data}`.
+4. Gateway caches both tiers and returns `{ok:true,data}`.
+5. The client validates the envelope and the payload against the Zod contract.
 
-Appearance & UX: full light/dark theming (`lib/theme.tsx`, `data-theme` on `<html>`, follows the OS until the user picks; stored in `finance-theme`), EN/SQ localization (`src/i18n`, compile-enforced key parity), a ⌘K/Ctrl+K command palette (navigation, quick-add, language and theme toggles) and a working mobile sidebar.
+## Request flow — write
 
-## Phase 3 candidates (not started)
+See [write-model.md](./write-model.md) for the full nine-step flow, the
+idempotency protocol, the version check and the kill switch.
 
-1. Verify figures against the live Sheet, then idempotent writes to input sheets only (Transaksionet, Në pritje, Borxhet, Buxheti editable cells).
-2. Mobile: SQLite snapshot cache + sync queue on top of `sheets-client`.
-3. Replace token auth with Google OAuth (single-function swap in `Code.gs`).
+## Testing strategy
 
-Deployment instructions for the Apps Script project: see [google-sheets-integration.md](./google-sheets-integration.md).
+| Suite | Count | What it proves |
+|---|---|---|
+| `test:engine` | 62 | pure money, date, analytics, forecast and invoice maths, including every edge case |
+| `test:validation` | 28 | every contract actually rejects malformed input, and the action/schema/invalidation registries are internally consistent |
+| `test:client` | 36 | the typed client validates in both directions, the mock backend implements real mutations, and the gateway transport never puts a token in a URL |
+| `test:gateway` | 64 | auth, owner binding, CSRF, scopes, rate limits, body limits, cache invalidation, error mapping, log privacy |
+| `test:appsscript` | 59 | the **actual deployed `Code.gs`/`Lib.gs` sources** loaded into a sandbox with a fake Spreadsheet: sanitization, header mismatch, version conflict, idempotency replay, void semantics, lock release |
+| `test:mcp` | 47 | the official SDK client over an in-memory transport: initialize, tools/list, resources, read tools, write tools, scope filtering, error serialization, secret non-leakage |
+
+`npm test` runs all six. `npm run verify` adds typecheck, the web production
+build and the mobile typecheck.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [architecture.md](./architecture.md) | this file |
+| [write-model.md](./write-model.md) | mutation flow, idempotency, versions, void semantics, the kill switch |
+| [sheet-map.md](./sheet-map.md) | every sheet, its read/write policy, and every app-managed column |
+| [security.md](./security.md) | threat model, controls, secrets policy, maintenance and recovery |
+| [google-sheets-integration.md](./google-sheets-integration.md) | Apps Script setup and deployment |
+| [mcp.md](./mcp.md) | MCP tools, resources, auth, local and remote connection |
+| [invoices.md](./invoices.md) | invoice entity model and workflow |
+| [deployment.md](./deployment.md) | Vercel, Apps Script, Google OAuth, MCP deployment |

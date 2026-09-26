@@ -1,177 +1,196 @@
-# Google Sheets integration guide (read-only Phase 2)
+# Google Sheets integration
 
-This connects the web app to your real **“Finance Tracker — Master”** Google Sheet through a read-only Google Apps Script API. No step assumes you have used Apps Script before.
-
-The data flow:
+This connects the app to your real **"Finance Tracker — Master"** Google Sheet
+through an Apps Script Web App that reads the legacy workbook and writes only to
+app-managed sheets. No step assumes you have used Apps Script before.
 
 ```text
-Google Sheet → Apps Script Web App → packages/sheets-client → React web (read-only)
+Google Sheet → Code.gs + Lib.gs → gateway → typed client → React / Expo / MCP
 ```
-
----
 
 ## 1. Make sure the workbook is a Google Sheet
 
-The audit was done from `Finance Tracker — Master.xlsx`. If you haven't already:
+1. Open <https://drive.google.com> → **New → File upload** → the `.xlsx`.
+2. Open it → **File → Save as Google Sheets**.
+3. Confirm the tab names match [sheet-map.md](./sheet-map.md) exactly, including
+   `Llogaritë v2`, `Në pritje`, `Borxhet`, `Buxheti`, `Objektivi Financiar 2026`.
+   Accents matter — the API looks sheets up by exact name.
 
-1. Open <https://drive.google.com> → **New → File upload** → choose the `.xlsx`.
-2. Open the uploaded file → **File → Save as Google Sheets**.
-3. Confirm the tab names match `docs/sheet-map.md` exactly, including `Llogaritë v2`, `Në pritje`, `Borxhet`, `Buxheti`, `Objektivi Financiar 2026` (accents matter — the API looks them up by exact name).
-
-Copy the workbook URL. It looks like:
-
-```text
-https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit#gid=0
-```
-
-The long part between `/d/` and `/edit` is your **SPREADSHEET_ID**.
+The URL looks like
+`https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit`;
+the part between `/d/` and `/edit` is the **SPREADSHEET_ID**.
 
 ## 2. Create / open the Apps Script project
 
-1. Open the Google Sheet in your browser.
-2. Menu: **Extensions → Apps Script**. (First time: Google shows a welcome dialog — accept; it opens a script editor tab.)
-3. In the editor, click the project name (top left, “Apps Script” or untitled) → **Rename** → `Finance Tracker API`.
-4. If the editor doesn't show file lists on the left: click the `+` next to “Project”.
+1. Open the Google Sheet → **Extensions → Apps Script**.
+2. Rename the project to `Finance Tracker API`.
+3. If the editor shows no file list, click `+` next to **Project**.
 
-## 3. Paste the generated Apps Script files
+## 3. Paste the two source files
 
-The backend is a **single self-contained file**:
+The backend is two files in this repo:
 
-1. In the editor open the default `Code.gs`, delete any template content, paste the entire contents of `google-apps-script/Code.gs` from this repo, save (Cmd+S).
-2. Delete every other `.gs` file in the project (Config, Handlers, Mappers, SheetsRead if present) — they belong to an older draft and redeclaring functions like `legacyId_`/`isOpenStatus_` with different behavior breaks the API.
+| File | Role |
+|---|---|
+| `google-apps-script/Lib.gs` | **pure logic** — parsing, dates, money, sanitization, invoice math. No Apps Script globals, so it is unit-tested from Node. |
+| `google-apps-script/Code.gs` | the runtime — routing, locking, idempotency, audit, sheet access. Requires `Lib.gs`. |
 
-Also set the manifest: sidebar → **Project Settings** → check **Show "appsscript.json" manifest file in editor** → a new `appsscript.json` file appears → replace its contents entirely with `google-apps-script/appsscript.json` from this repo → save.
+1. Open the default `Code.gs`, delete the template content, paste the entire
+   contents of `google-apps-script/Code.gs`, save.
+2. Create a new file (`+` → **Script**), name it `Lib.gs`, paste the entire
+   contents of `google-apps-script/Lib.gs`, save.
+3. Delete every other `.gs` file — they belong to an older draft, and
+   redeclaring `legacyId_`/`isOpenStatus_` with different behaviour breaks the
+   API.
+4. **Project Settings → Show "appsscript.json" manifest file in editor** → open
+   `appsscript.json` → replace it with `google-apps-script/appsscript.json`.
 
-After every code change: **Deploy → Manage deployments → Edit → Version: New version → Deploy** (the `/exec` URL keeps serving the old version otherwise).
+`appsscript.json` already declares `"access": "ANYONE_ANONYMOUS"` and
+`"executeAs": "USER_DEPLOYING"` — the token check is the gate, not Google auth.
 
-⚠️ Do not create any function named `doPut/doPatch` or paste write code — Phase 2 has none, and the granted OAuth scope is `spreadsheets.readonly` only.
+## 4. Set the Script Properties
 
-## 4. Set the API token (and spreadsheet id)
+In the editor: **Project Settings → Script Properties → Add script property**.
 
-1. Generate a strong token in your terminal (never commit the output):
+| Property | Value |
+|---|---|
+| `SPREADSHEET_ID` | the id from step 1 |
+| `API_TOKEN` | `openssl rand -hex 24` — never commit the output |
+| `WRITES_DISABLED` | `true` initially; remove or set `false` to enable writes |
 
-   ```bash
-   openssl rand -hex 24
+Missing `API_TOKEN` fails closed: every request returns `config_missing`.
+Starting with `WRITES_DISABLED=true` means a fresh deployment cannot write even
+if the gateway is already live.
+
+## 5. Deploy as a Web App
+
+1. **Deploy → New deployment**.
+2. Gear next to "Select type" → **Web app**.
+3. **Description:** `Finance Tracker API v2 (read + write)`.
+4. **Execute as:** `Me`.
+5. **Who has access:** `Anyone` ⚠️ — *not* "Anyone with Google account". The
+   token check protects the API; "Anyone" is what lets the server (which has no
+   Google session) reach it. Anonymous calls without the token get
+   `unauthorized`.
+6. **Deploy** → copy the **Web app URL** ending in `/exec`.
+
+## 6. Redeploy after every change ⚠️
+
+`google-apps-script/Code.gs` and `Lib.gs` in this repo are the source of truth.
+The `/exec` URL keeps serving the **deployed version**, not your edits.
+
+After any change:
+
+1. Save both files (Cmd+S).
+2. **Deploy → Manage deployments → Edit (pencil) → Version: New version →
+   Deploy**.
+3. Skipping this is the single most common cause of "my change did nothing".
+
+## 7. Authorize
+
+1. In the editor choose a function (e.g. `setupWorkbook_`) → **Run**.
+2. Google shows an access dialog: your account → **Advanced** → **Go to … (unsafe)**
+   → **Allow**. This is your own script.
+3. Choose a function to run once before the first API call:
+
+   ```js
+   function setupWorkbook_() { return setupWorkbook_(); }   // run this
    ```
 
-2. In the Apps Script editor: sidebar **Project settings** (gear icon) → expand **Script Properties** → **Add script property**.
-3. Add exactly these two properties:
+   Or, from the gateway once it is live:
+   `POST /api/finance/workbook/setup`.
 
-   | Property | Value |
-   |---|---|
-   | `SPREADSHEET_ID` | the id from step 1 |
-   | `API_TOKEN` | the random string you generated |
+This creates the app-managed sheets listed in [sheet-map.md](./sheet-map.md).
+It is **idempotent** — running it again creates nothing and reports everything as
+`existing`. It never touches a legacy sheet.
 
-4. Click **Save** on the properties panel.
+## 8. Point the server at it
 
-If `API_TOKEN` is missing the API fails closed: every request returns `unauthorized` — that is intentional.
-
-## 5. Test the script before deploying
-
-1. In the editor, choose **Run → Debug** (function `doGet` doesn't need a test; just authorize when prompted).
-2. Google shows an access dialog: choose your account → **Advanced** → **Go to … (unsafe)** (it's your own script) → **Allow**. This grants the read-only Sheets scope.
-3. Then verify with the manual test in step 8 after deploying (Apps Script testing inside the editor is limited for Web Apps).
-
-## 6. Deploy as a Web App
-
-1. Editor top right: **Deploy → New deployment**.
-2. Click the gear next to “Select type” → choose **Web app**.
-3. Fill in:
-   - **Description:** `Finance Tracker API v1 (read-only)`
-   - **Execute as: `Me`** (this is the access option to select — the app runs as you, the Sheet owner)
-   - **Who has access: `Anyone`** ⚠️ **NOT** “Anyone with Google account”. The token check is what protects the API; “Anyone” allows the browser (non-Google session) to reach it. Anonymous calls without the token still get `unauthorized`.
-4. Click **Deploy** → authorize again if asked.
-5. Google shows a **Web app URL** ending in `/exec`. **Copy it.** (Every re-deploy requires choosing “New version” in **Deploy → Manage deployments**, otherwise the URL keeps serving old code.)
-
-## 7. Put the URL and token in the SERVER environment (not the browser)
-
-Since Phase A the browser never holds the Apps Script URL or token. Copy the values into the **repo-root** `.env` (local dev) and the Vercel project's Environment Variables (production):
+Server env (local root `.env`, or Vercel):
 
 ```ini
-# .env (repo root) — server-only, git-ignored
-APPS_SCRIPT_URL=https://script.google.com/macros/s/XXXXXXXX/exec
-APPS_SCRIPT_API_TOKEN=<the openssl rand value from step 4>
-OWNER_EMAIL=your@gmail.com
-GOOGLE_CLIENT_ID=<from Google Cloud Console — see docs/security.md>
-SESSION_SECRET=<openssl rand -hex 32>
-GATEWAY_ALLOW_UNAUTHENTICATED_DEV=true   # local only; remove to test real login; never set in Vercel
+APPS_SCRIPT_URL=https://script.google.com/macros/s/DEPLOYMENT_ID/exec
+APPS_SCRIPT_API_TOKEN=<the openssl rand value>
 ```
 
-And `apps/web/.env.local` keeps only public settings:
+And `apps/web/.env.local` (public only):
 
 ```ini
 VITE_DATA_SOURCE=sheets
-VITE_GOOGLE_CLIENT_ID=<same client ID>
+VITE_GOOGLE_CLIENT_ID=<same client ID as the server>
 ```
 
-Restart `npm run dev:web` after changing either file. See [docs/security.md](./security.md) for the full model.
-
-## 8. How to test the API
-
-With `curl` (replace values):
+## 9. Test the API directly
 
 ```bash
-# authorize + dashboard
-curl -s -X POST "https://script.google.com/macros/s/XXXXXXXX/exec" \
+curl -s -X POST "https://script.google.com/macros/s/DEPLOYMENT_ID/exec" \
   -H "Content-Type: text/plain" \
-  -d '{"token":"YOUR_TOKEN","action":"getDashboard","params":{}}'
+  -d '{"token":"YOUR_TOKEN","action":"getAccounts","params":{}}'
 ```
 
-Expected: `{"ok":true,"action":"getDashboard","data":{...}}`.
+Expected: `{"ok":true,"action":"getAccounts","data":{"items":[…]}}`.
 
-Also try these actions with the same pattern:
-
-| action | notes |
-|---|---|
-| `getAccounts` | `{}` params |
-| `getPendingPayments` | `{}` params |
-| `getDebts` | `{}` params |
-| `getTransactions` | e.g. `"params":{"page":1,"pageSize":25,"month":"2026-09","search":"lunch"}` |
-| `getBudget` / `getCarGoal` / `getAnalyticsSummary` | `{}` params |
+Actions: `getDashboard`, `getTransactions`, `getAccounts`,
+`getPendingPayments`, `getDebts`, `getBudget`, `getCarGoal`,
+`getAnalyticsSummary`, `getClients`, `getInvoices`, `getRecurring`,
+`getSettings`, `getAuditLog`, `getForecastInput`, `search`, plus every
+`create*`/`update*`/`mark*`/`void*`/`cancel*`/`record*`/`close*`/`setupWorkbook`
+write action.
 
 Sanity checks:
 
-- Wrong token → `{"ok":false,"error":{"code":"unauthorized",...}}`
-- Renamed/missing sheet → `code:"sheet_mismatch"` with the missing column names in the message
-- Responses are all integers for `*Cents` fields (that's the wire contract)
+- wrong token → `{"ok":false,"error":{"code":"unauthorized"}}`
+- missing/renamed app sheet → `code:"sheet_mismatch"` naming the columns
+- a write while `WRITES_DISABLED=true` → `code:"writes_disabled"`
+- every `*Cents` field is an integer
 
-Then run the UI:
+## 10. Verify totals against the Sheet
 
-```bash
-npm run dev:web
-```
+These are **validation targets, never app constants**. If the live Sheet
+disagrees, the Sheet wins and the app must show the Sheet's number.
 
-In sheets mode the app renders real data; opening the quick-add modal shows the read-only notice (writes are Phase 3). To develop UI offline, set `VITE_DATA_SOURCE=mock`.
-
-## 9. Verify totals against the Sheet
-
-Compare the app numbers with the workbook cells (validation targets from the 2026-09-25 snapshot):
-
-| Figure | App shows | Workbook source | Snapshot value |
-|---|---|---|---|
-| Total money | Dashboard hero | sum of `Llogaritë v2` rows with `Në total? = PO` | €2,469.20 |
-| This month spending | Dashboard metric | current-month `Transaksionet` expenses − refunds, excl. transfers/holds/exchange | €626.57 |
-| Pending EUR / USD | Dashboard + Business | `Në pritje` open rows, per currency | €1,750 / $2,450 |
-| Active pending clients | Business card | open row count | 4 |
-| Active debt | Planning card | `Borxhet` remaining sum | €375 |
-| Car fund / goal | Hero side panel | `Objektivi Financiar 2026` derived values | €1,094.20 / €25,000 |
-| 2026 total income | API `analytics.incomeYtdCents` | ledger EUR income this year | €14,569.44 |
-| 2026 freelance+contracting | Business card | business-scope subset | €14,069.44 |
-| 6-month average income | Dashboard metric | trailing 6 ledger months | €1,740.98 |
-
-These are **validation targets, never app constants** — if the live Sheet disagrees with the snapshot, the Sheet wins and the app must show the Sheet's number.
+| Figure | Where | 2026-09-25 snapshot |
+|---|---|---|
+| Total money | Dashboard hero | €2,469.20 |
+| This month spending | Dashboard metric | €626.57 |
+| Pending EUR / USD | Dashboard + Business | €1,750 / $2,450 |
+| Active pending clients | Business card | 4 |
+| Active debt | Planning card | €375 |
+| Car fund / goal | Planning | €1,094.20 / €25,000 |
+| 2026 total income | `analytics.incomeYtdCents` | €14,569.44 |
+| 2026 freelance + contracting | Business card | €14,069.44 |
+| 6-month average income | Dashboard metric | €1,740.98 |
 
 If a number mismatches, in order:
 
-1. Check the `Tipi` values in `Transaksionet` — any value not covered by `mapType_()` in `Mappers.gs` falls back to the `Në shpenzime?` flag; extend the regex table with your real values.
-2. Check currency detection: `Shuma` strings containing `$` map to USD, otherwise `Valuta`-style codes; EUR is the default.
-3. Budget/car-goal cards: adjust the label keywords in `Config.gs` (`budgetLabels`, `carGoalLabels`) to match your actual row labels in `Buxheti` / `Objektivi Financiar 2026`.
-4. `docs/sheet-map.md` header lists must match real header cells, otherwise you'll get `sheet_mismatch` by design.
+1. **`Tipi` values in `Transaksionet`.** `libNormalizeType_` maps the real
+   vocabulary (`rimburs→refund`, `rezervim→cardHold`, `hyrje→income`,
+   `shpenzime/provizion→expense`, valutë → `currencyExchange`). A value it does
+   not recognise falls through to `expense` — extend the table in `Lib.gs`.
+2. **Currency detection.** A display string containing `$` is USD, otherwise EUR.
+   A USD account in `Llogaritë v2` must be formatted with `$` or the balance
+   will be counted as EUR.
+3. **Budget/car-goal cells.** Confirm the documented coordinates in
+   [sheet-map.md](./sheet-map.md) still hold, or update the constants in
+   `getBudget_` / `getCarGoal_`.
+4. **Header lists** in `SHEETS` must match the real header cells, otherwise you
+   get `sheet_mismatch` by design.
 
-## Manual configuration recap (only you can do these)
+## 11. Optional: clasp
 
-- Upload/keep the Google Sheet and note `SPREADSHEET_ID`.
-- Paste the 6 files into Apps Script and set both Script Properties.
-- Authorize the script (step 5) and deploy (step 6) — Google shows the `/exec` URL only there.
-- Fill `apps/web/.env.local`.
-- Verify the table in step 9 and report which figures mismatch before any write phase is attempted.
+clasp can deploy from the CLI, but the repo does **not** depend on it. If you
+adopt it, `.clasp.json` contains a private `scriptId` and stays git-ignored; CI
+fails if it is ever committed.
+
+## Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| "my change did nothing" | you did not create a new deployment version |
+| `config_missing` | `API_TOKEN` or `SPREADSHEET_ID` missing from Script Properties |
+| `unauthorized` | `APPS_SCRIPT_API_TOKEN` ≠ the `API_TOKEN` property |
+| `sheet_mismatch: Required sheet not found` | a legacy tab was renamed, or `setupWorkbook` has not run |
+| `sheet_mismatch: … missing expected columns` | an app-managed header was edited; restore it |
+| `writes_disabled` | `WRITES_DISABLED=true`, or the gateway kill switch is off |
+| `upstream_timeout` | the cold read exceeded the gateway's 55 s budget; retry, or raise the tail window |
+| Numbers look wrong in EUR/USD | a currency marker is missing on a USD cell |
