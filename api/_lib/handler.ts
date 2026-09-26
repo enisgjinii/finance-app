@@ -1,5 +1,6 @@
 import { authConfigured, financeConfigured, loadConfig, type GatewayConfig } from './config.ts';
 import { callAppsScript, READ_ACTIONS, type FinanceSegment } from './apps-script.ts';
+import { dedup, sharedCache, type KeyValueCache } from './memory-cache.ts';
 import { parseCookie, sessionCookie, SESSION_COOKIE, createSessionToken, SESSION_TTL_SECONDS, verifySessionToken, type SessionPayload } from './session.ts';
 import { verifyGoogleIdToken } from './google.ts';
 import { GatewayError, gatewayError, type GatewayRequest, type GatewayResponse } from './types.ts';
@@ -19,6 +20,7 @@ type Deps = {
   fetchAppsScript?: typeof fetch;
   verifyIdToken?: typeof verifyGoogleIdToken;
   now?: () => number;
+  cache?: KeyValueCache;
 };
 
 const json = (status: number, body: unknown, headers?: Record<string, string>): GatewayResponse => ({ status, body, headers });
@@ -86,6 +88,16 @@ async function handleAuthSession(req: GatewayRequest, config: GatewayConfig, dep
   throw gatewayError(405, 'method_not_allowed', 'Unsupported auth method.');
 }
 
+/**
+ * Cold Sheet reads can take 25-55s, so authenticated reads are cached in
+ * process: 4 minutes fresh, then up to 15 minutes as a stale fallback if the
+ * upstream times out. Concurrent identical reads coalesce into one upstream
+ * call. Cache lookups happen strictly AFTER the session check — unauthenticated
+ * requests can never reach it.
+ */
+const FRESH_TTL_SECONDS = 240;
+const STALE_TTL_SECONDS = 900;
+
 async function handleFinance(req: GatewayRequest, segment: string, config: GatewayConfig, deps: Deps): Promise<GatewayResponse> {
   const action = READ_ACTIONS[segment as FinanceSegment];
   if (!action) throw gatewayError(404, 'not_found', 'Unknown finance endpoint.');
@@ -94,8 +106,27 @@ async function handleFinance(req: GatewayRequest, segment: string, config: Gatew
   }
   requireSession(req, config, (deps.now ?? Date.now)());
   if (!financeConfigured(config)) throw gatewayError(503, 'config_missing', 'The Sheets upstream is not configured on the server.');
-  const data = await callAppsScript(action, req.query, config, deps.fetchAppsScript ?? fetch);
-  return json(200, data);
+
+  const cache = deps.cache ?? sharedCache;
+  const key = `${segment}:${JSON.stringify(req.query)}`;
+  const fresh = cache.get(`fresh:${key}`);
+  if (fresh) return json(200, JSON.parse(fresh));
+
+  try {
+    const data = await dedup(key, () => callAppsScript(action, req.query, config, deps.fetchAppsScript ?? fetch));
+    const encoded = JSON.stringify(data);
+    cache.put(`fresh:${key}`, encoded, FRESH_TTL_SECONDS);
+    cache.put(`stale:${key}`, encoded, STALE_TTL_SECONDS);
+    return json(200, data);
+  } catch (err) {
+    const stale = cache.get(`stale:${key}`);
+    if (stale) {
+      // Upstream failed (timeout/quota) — degrade to the last known data instead of an error screen.
+      logGateway(req, 200, 0, 'stale_fallback');
+      return json(200, JSON.parse(stale), { 'x-finance-stale': '1' });
+    }
+    throw err;
+  }
 }
 
 export async function handleGateway(rawReq: GatewayRequest, deps: Deps = {}): Promise<GatewayResponse> {

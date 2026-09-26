@@ -50,8 +50,9 @@ Finance Tracker — Master (canonical data store — unchanged)
    - no → `401 {code:'auth_required'}` → SPA shows the login screen.
 3. Gateway: path → action allowlist (`dashboard|transactions|accounts|pending|debts|budget|car-goal|analytics` → the 8 existing Apps Script `get*` actions). Unknown → `404`. **No write actions are routable.**
 4. Gateway forwards `GET ${APPS_SCRIPT_URL}?action=getTransactions&token=${APPS_SCRIPT_API_TOKEN}&…` server-side (Apps Script's 302→googleusercontent redirect is followed by Node `fetch`).
-5. Apps Script response JSON is passed through; Zod validation still happens client-side in `@finance/sheets-client` (defense in depth: the browser validates the gateway, the gateway is validated by nothing it trusts blindly).
-6. Logging (§59): method, mapped action, status, duration. Never tokens, params values, or amounts.
+5. Authenticated responses are cached **in the gateway process** (in-memory TTL: 4 min fresh, up to 15 min stale): repeat reads answer in ~0ms; if the upstream times out after the fresh window, the last good payload is served (`x-finance-stale: 1`) instead of an error screen; concurrent identical reads coalesce into one upstream call. Cache lookups run strictly after the session check — unauthenticated requests can never read cached financial data. (Apps Script's own 60s ScriptCache remains beneath this layer.)
+6. Apps Script response JSON is passed through; Zod validation still happens client-side in `@finance/sheets-client` (defense in depth: the browser validates the gateway, the gateway is validated by nothing it trusts blindly).
+7. Logging (§59): method, mapped action, status, duration. Never tokens, params values, or amounts.
 
 ## 5. Authentication model
 
