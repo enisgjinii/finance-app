@@ -1,1 +1,29 @@
-{"name":"mobile","private":true,"scripts":{"start":"expo start","android":"expo run:android"},"dependencies":{"expo":"latest","expo-router":"latest","expo-sqlite":"latest","expo-secure-store":"latest","expo-local-authentication":"latest","react":"latest","react-native":"latest"}}
+{
+  "name": "mobile",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@finance/engine": "*",
+    "@finance/sheets-client": "*",
+    "@finance/validation": "*",
+    "expo": "57.0.25",
+    "expo-local-authentication": "57.0.3",
+    "expo-router": "57.0.23",
+    "expo-secure-store": "57.0.4",
+    "expo-sqlite": "57.0.3",
+    "react": "19.3.0",
+    "react-native": "0.87.1",
+    "react-native-safe-area-context": "5.10.0",
+    "react-native-screens": "4.28.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

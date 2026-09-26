@@ -1,1 +1,13 @@
-import { View,Text } from 'react-native'; export default function Home(){return <View style={{flex:1,padding:24,justifyContent:'center'}}><Text style={{fontSize:28,fontWeight:'700'}}>Finance Tracker</Text><Text style={{marginTop:8,color:'#64748b'}}>Expo shell ready for the shared offline-first data layer.</Text></View>}
+import { Redirect } from 'expo-router';
+import { useApp } from '../src/ui/AppProviders';
+
+/**
+ * Entry route. It renders nothing: the real content is decided by the session
+ * gate in `app/(app)/_layout.tsx`, which keeps a signed-out launch from
+ * flashing the ledger before the keystore read resolves.
+ */
+export default function Index() {
+  const { ready, signedIn } = useApp();
+  if (!ready) return null;
+  return <Redirect href={signedIn ? '/(app)' : '/sign-in'} />;
+}
