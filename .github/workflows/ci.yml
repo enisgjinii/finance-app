@@ -92,6 +92,7 @@ jobs:
 
       - name: No secrets committed under a public prefix
         run: |
+          set -euo pipefail
           # A secret under VITE_/EXPO_PUBLIC_ is inlined into a shipped bundle.
           if git grep -nE '^(VITE_|EXPO_PUBLIC_)[A-Z0-9_]*(TOKEN|SECRET|PRIVATE_KEY|PASSWORD|API_KEY)=' -- \
             ':!.env.example' ':!docs/**' ':!*.md'; then
@@ -102,12 +103,14 @@ jobs:
 
       - name: No committed .env or key material
         run: |
+          set -euo pipefail
           if git ls-files --error-unmatch .env 2>/dev/null; then
             echo "::error::.env is committed; it must stay git-ignored."
             exit 1
           fi
-          if git ls-files | grep -E '\.(pem|p12|key|clasp\.json)$'; then
+          if git ls-files | grep -E '\.(pem|p12|key|clasp\.json)$' > /tmp/finance-key-files; then
             echo "::error::Key material is committed."
+            cat /tmp/finance-key-files
             exit 1
           fi
           echo "clean"
@@ -126,6 +129,7 @@ jobs:
 
       - name: No type suppressions
         run: |
+          set -euo pipefail
           if git grep -nE "@ts-ignore|@ts-expect-error|eslint-disable" -- 'apps/*/src/**' 'packages/*/src/**' 'api/**'; then
             echo "::error::A type or lint suppression was introduced."
             exit 1
@@ -156,10 +160,13 @@ jobs:
           fetch-depth: 0
       - name: Scan the full history for the real credential shapes
         run: |
-          # The Apps Script token is a 48-char hex string; a Google OAuth client
-          # secret starts with GOCSPX-. Neither may appear anywhere in the repo.
-          if git grep -nE 'GOCSPX-[A-Za-z0-9_-]{20,}' $(git rev-list --all) -- . 2>/dev/null | head -5; then
-            echo "::error::A Google OAuth client secret is present in git history."
+          set -euo pipefail
+          # Scan every blob reachable from every ref. Do not pipe grep through
+          # head in the condition: that masks grep's status under pipefail.
+          matches="$(git rev-list --objects --all | git cat-file --batch-check='%(objectname) %(objecttype)' | awk '$2 == "blob" {print $1}' | while read -r blob; do git cat-file blob "$blob"; done | grep -nE 'GOCSPX-[A-Za-z0-9_-]{20,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|(^|[^A-Za-z0-9])(VITE|EXPO_PUBLIC)_[A-Z0-9_]*(TOKEN|SECRET|PRIVATE_KEY|PASSWORD|API_KEY)=([^[:space:]]+)' || true)"
+          if [ -n "$matches" ]; then
+            echo "::error::Credential-shaped content is present in git history."
+            printf '%s\n' "$matches" | sed -n '1,20p'
             exit 1
           fi
           echo "clean"
