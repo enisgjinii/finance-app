@@ -8,13 +8,14 @@ import { Sidebar } from '../components/layout/Sidebar';
 import { AddTransactionModal, type TransactionDraft } from '../components/common/AddTransactionModal';
 import type { Scope, TransactionType } from '@finance/engine';
 import { CommandPalette, type PaletteAction } from '../components/common/CommandPalette';
+import { DashboardSkeleton } from '../components/common/Skeleton';
 import { Toast } from '../components/common/Toast';
 import { NAV_PAGES, PAGE_COMPONENTS, type PageKey, type ScopeFilter } from './router';
 import { useToast } from '../hooks/useToast';
 import { useAccounts } from '../hooks/queries';
 import { useAuthSession, useInvalidateSession } from '../hooks/useAuthSession';
 import { LoginScreen } from '../components/auth/LoginScreen';
-import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { QueryError } from '../components/common/QueryState';
 import { IS_MOCK } from '../services/financeApi';
 import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
@@ -109,8 +110,11 @@ export default function App() {
   if (!IS_MOCK) {
     if (session.isPending) {
       return (
-        <div className="login-wrap">
-          <QueryLoading label={t('common.loadingSheet')} />
+        <div className="app">
+          <Sidebar page="Overview" onNavigate={() => undefined} />
+          <main>
+            <DashboardSkeleton />
+          </main>
         </div>
       );
     }

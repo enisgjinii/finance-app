@@ -1,4 +1,4 @@
-import { Command, Menu, Moon, Plus, Search, Sun } from 'lucide-react';
+import { Menu, Moon, Plus, Search, Sun } from 'lucide-react';
 import { PAGE_TITLE_KEYS, type PageKey } from '../../app/router';
 import { todayLine } from '../../lib/format';
 import { useI18n } from '../../i18n';
@@ -36,7 +36,9 @@ export function Header({
         <div className="search">
           <Search size={16} />
           <input aria-label={t('header.searchAria')} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder={t('header.search')} />
-          <kbd>{IS_MAC ? '⌘ K' : 'Ctrl K'}</kbd>
+          <button type="button" className="kbd-btn" onClick={onOpenPalette} title={t('header.commandMenu')} aria-label={t('header.commandMenu')}>
+            {IS_MAC ? '⌘K' : 'Ctrl K'}
+          </button>
         </div>
         <button
           className="icon-btn lang-toggle keep"
@@ -48,9 +50,6 @@ export function Header({
         </button>
         <button className="icon-btn theme-toggle keep" title={t('header.themeAria')} aria-label={t('header.themeAria')} onClick={toggleTheme}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-        </button>
-        <button className="icon-btn" title={t('header.commandMenu')} onClick={onOpenPalette}>
-          <Command size={17} />
         </button>
         <button className="primary" onClick={onAdd}>
           <Plus size={17} />

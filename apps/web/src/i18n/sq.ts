@@ -31,7 +31,6 @@ export const sq: Record<MessageKey, string> = {
   // Shared
   'common.retry': 'Provo përsëri',
 
-  'common.loadingSheet': 'Duke ngarkuar nga Google Sheet…',
   'common.pendingStatus': 'Në pritje',
 
   // Dashboard
@@ -40,6 +39,7 @@ export const sq: Record<MessageKey, string> = {
   'scope.personal': 'Personale',
   'scope.business': 'Biznes',
   'hero.totalMoney': 'Totali i parave · EUR',
+  'hero.asOf': 'Përditësuar {date} · direkt nga Google Sheet-i',
   'hero.carFund': 'Fondi për makinën',
   'hero.projected': 'parashikuar {date}',
   'metric.availableMoney': 'Para të disponueshme',
@@ -50,7 +50,6 @@ export const sq: Record<MessageKey, string> = {
   'metric.transfersExcluded': 'Transferimet përjashtohen',
   'metric.taxReserve': 'Rezervë taksave',
   'metric.taxEstimate': 'Vlerësim · {rate}% e të ardhurave të biznesit · {month}',
-  'dashboard.readingSheet': 'Duke lexuar Google Sheet-in…',
   'latest.label': 'Aktiviteti i fundit',
   'latest.recent': 'Transaksionet e fundit',
   'latest.all': 'Të gjitha transaksionet',
@@ -59,7 +58,6 @@ export const sq: Record<MessageKey, string> = {
 
   // Cash flow panel
   'cashflow.label': 'Fluksi i parasë',
-  'cashflow.last30': '30 ditët e fundit⌄',
   'cashflow.today': 'Sot',
   'cashflow.income': 'Të ardhura',
   'cashflow.spending': 'Shpenzime',
@@ -75,7 +73,6 @@ export const sq: Record<MessageKey, string> = {
   'pending.added': 'Shtuar {date}',
   'pending.waiting': '{days} ditë në pritje',
   'pending.manage': 'Menaxho pagesat',
-  'pending.loading': 'Duke ngarkuar pagesat në pritje…',
 
   // Transactions page
   'transactions.eyebrow': 'Shiko dhe menaxho',
@@ -84,7 +81,6 @@ export const sq: Record<MessageKey, string> = {
   'transactions.allAccounts': 'Të gjitha llogaritë',
   'transactions.allCategories': 'Të gjitha kategoritë',
   'transactions.allTypes': 'Të gjitha llojet',
-  'transactions.loading': 'Duke ngarkuar rreshtat e regjistrit…',
   'transactions.emptyTitle': 'Asnjë transaksion i gjetur',
   'transactions.emptyBody': 'Provo një kërkim, muaj ose kombinim tjetër filtrash.',
   'pager.previous': 'Para',
@@ -102,7 +98,6 @@ export const sq: Record<MessageKey, string> = {
   // Accounts page
   'accounts.eyebrow': 'Vendndodhjet e parasë',
   'accounts.add': 'Shto llogari',
-  'accounts.loading': 'Duke lexuar Llogaritë v2…',
   'accounts.included': 'Përfshihet në totalin e parave',
   'accounts.notIncluded': 'Nuk përfshihet në totalin e parave',
   'accounts.emptyTitle': 'Asnjë llogari nuk u kthye',
@@ -126,8 +121,6 @@ export const sq: Record<MessageKey, string> = {
   'business.obligations': 'Detyrime të vlerësuara',
   'business.obligationsDetail': 'Taksa + pensioni + kontabilisti (nga Cilësimet)',
   'business.clientMoney': 'Paratë e klientëve',
-  'business.loading': 'Duke ngarkuar përmbledhjen e biznesit…',
-  'business.loadingPending': 'Duke ngarkuar Në pritje…',
   'business.emptyTitle': 'Asgjë nuk është në pritje',
   'business.emptyBody': 'Asnjë rresht i hapur në “Në pritje” nuk përputhet me kërkimin aktual.',
   'business.awaitingPayment': 'në pritje të pagesës',
@@ -147,7 +140,6 @@ export const sq: Record<MessageKey, string> = {
   'planning.health': 'Gjendja e buxhetit',
   'planning.categoriesTitle': 'Kategoritë {month}',
   'planning.categoriesFallback': 'Kategoritë',
-  'planning.loadingBudget': 'Duke lexuar Buxheti…',
   'planning.spentOf': '{spent} të shpenzuara nga {limit}',
   'planning.exceeded': 'Përtej kufirit',
   'planning.review': 'Rishiko',

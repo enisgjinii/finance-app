@@ -5,7 +5,7 @@ import { AccountCard } from '../components/accounts/AccountCard';
 import { QueryError } from '../components/common/QueryState';
 import { useI18n } from '../i18n';
 
-export function AccountsPage({ onAdd }: PageProps) {
+export function AccountsPage({ notify }: PageProps) {
   const { t } = useI18n();
   const accounts = useAccounts();
 
@@ -16,7 +16,7 @@ export function AccountsPage({ onAdd }: PageProps) {
           <span className="label">{t('accounts.eyebrow')}</span>
           <h2>{t('nav.accounts')}</h2>
         </div>
-        <button className="primary" onClick={onAdd}>
+        <button className="primary" onClick={() => notify(t('toast.phaseLocked'))}>
           <Plus size={17} />
           {t('accounts.add')}
         </button>

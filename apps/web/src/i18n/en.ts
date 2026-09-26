@@ -30,7 +30,6 @@ export const en = {
   'common.retry': 'Retry',
 
   // Data rules shown in copy
-  'common.loadingSheet': 'Loading from your Google Sheet…',
   'common.pendingStatus': 'Pending',
 
   // Dashboard
@@ -39,6 +38,7 @@ export const en = {
   'scope.personal': 'Personal',
   'scope.business': 'Business',
   'hero.totalMoney': 'Total money · EUR',
+  'hero.asOf': 'Updated {date} · direct from your Sheet',
   'hero.carFund': 'Car fund',
   'hero.projected': 'projected {date}',
   'metric.availableMoney': 'Available money',
@@ -49,7 +49,6 @@ export const en = {
   'metric.transfersExcluded': 'Transfers excluded',
   'metric.taxReserve': 'Tax reserve',
   'metric.taxEstimate': 'Estimate · {rate}% of business income · {month}',
-  'dashboard.readingSheet': 'Reading your Google Sheet…',
   'latest.label': 'Latest activity',
   'latest.recent': 'Recent transactions',
   'latest.all': 'All transactions',
@@ -58,7 +57,6 @@ export const en = {
 
   // Cash flow panel
   'cashflow.label': 'Cash flow',
-  'cashflow.last30': 'Last 30 days⌄',
   'cashflow.today': 'Today',
   'cashflow.income': 'Income',
   'cashflow.spending': 'Spending',
@@ -74,7 +72,6 @@ export const en = {
   'pending.added': 'Added {date}',
   'pending.waiting': 'waiting {days} days',
   'pending.manage': 'Manage payments',
-  'pending.loading': 'Loading pending payments…',
 
   // Transactions page
   'transactions.eyebrow': 'Review and manage',
@@ -83,7 +80,6 @@ export const en = {
   'transactions.allAccounts': 'All accounts',
   'transactions.allCategories': 'All categories',
   'transactions.allTypes': 'All types',
-  'transactions.loading': 'Loading ledger rows…',
   'transactions.emptyTitle': 'No transactions found',
   'transactions.emptyBody': 'Try a different search, month or filter combination.',
   'pager.previous': 'Previous',
@@ -101,7 +97,6 @@ export const en = {
   // Accounts page
   'accounts.eyebrow': 'Money locations',
   'accounts.add': 'Add account',
-  'accounts.loading': 'Reading Llogaritë v2…',
   'accounts.included': 'Included in total money',
   'accounts.notIncluded': 'Not included in total money',
   'accounts.emptyTitle': 'No accounts returned',
@@ -125,8 +120,6 @@ export const en = {
   'business.obligations': 'Estimated obligations',
   'business.obligationsDetail': 'Tax + pension + accountant (from Settings)',
   'business.clientMoney': 'Client money',
-  'business.loading': 'Loading business overview…',
-  'business.loadingPending': 'Loading Në pritje…',
   'business.emptyTitle': 'Nothing pending',
   'business.emptyBody': 'No open rows in “Në pritje” match the current search.',
   'business.awaitingPayment': 'awaiting payment',
@@ -146,7 +139,6 @@ export const en = {
   'planning.health': 'Budget health',
   'planning.categoriesTitle': '{month} categories',
   'planning.categoriesFallback': 'Categories',
-  'planning.loadingBudget': 'Reading Buxheti…',
   'planning.spentOf': '{spent} spent of {limit}',
   'planning.exceeded': 'Exceeded',
   'planning.review': 'Review',

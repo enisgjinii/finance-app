@@ -4,7 +4,8 @@ import type { PageProps } from '../app/router';
 import { useDashboard, usePending } from '../hooks/queries';
 import { InfoCard } from '../components/common/InfoCard';
 import { TransactionRow } from '../components/common/TransactionRow';
-import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { QueryError } from '../components/common/QueryState';
+import { SkeletonRows } from '../components/common/Skeleton';
 import { readSettings } from '../lib/settings';
 import { useI18n } from '../i18n';
 
@@ -93,7 +94,7 @@ export function BusinessPage({ query, onAdd }: PageProps) {
         </div>
         <div className="tx-list">
           {pending.isPending ? (
-            <QueryLoading label={t('business.loadingPending')} />
+            <SkeletonRows count={3} h={45} />
           ) : pending.isError ? (
             <QueryError error={pending.error} />
           ) : visiblePending.length ? (

@@ -1,8 +1,8 @@
 import type { Plugin } from 'vite';
 import { loadEnv } from 'vite';
 import { resolve } from 'node:path';
-import { handleGateway } from '../../../api/_lib/handler';
-import type { GatewayRequest } from '../../../api/_lib/types';
+import { handleGateway } from '../../../api/_lib/handler.ts';
+import type { GatewayRequest } from '../../../api/_lib/types.ts';
 
 /**
  * Dev parity: mounts the SAME api/_lib gateway handlers inside `vite dev`,

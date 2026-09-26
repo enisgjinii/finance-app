@@ -3,7 +3,8 @@ import { calculateDebtTotal, calculateGoalProgress, formatCents, isOpenStatus, s
 import type { PageProps } from '../app/router';
 import { useBudget, useCarGoal, useDebts } from '../hooks/queries';
 import { InfoCard } from '../components/common/InfoCard';
-import { QueryError, QueryLoading } from '../components/common/QueryState';
+import { QueryError } from '../components/common/QueryState';
+import { SkeletonRows } from '../components/common/Skeleton';
 import { monthLabel } from '../lib/format';
 import { useI18n } from '../i18n';
 
@@ -88,7 +89,7 @@ export function PlanningPage({ notify, onAdd }: PageProps) {
           </div>
         </div>
         {budget.isPending ? (
-          <QueryLoading label={t('planning.loadingBudget')} />
+          <SkeletonRows count={3} h={52} />
         ) : budget.isError ? (
           <QueryError error={budget.error} />
         ) : budget.data.categories.length ? (
