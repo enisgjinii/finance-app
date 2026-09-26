@@ -276,3 +276,197 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 :root[data-theme="dark"] .header-actions .search input{color:#dce7e1}
 :root[data-theme="dark"] .kbd-btn{background:#1a2822;border-color:#2a3d34;color:#8fa09a}
 :root[data-theme="dark"] .kbd-btn:hover{border-color:#33503f;color:#6cc09c}
+
+/* Header row: never wrap labels, never let actions shrink */
+.header-actions{flex:none}
+.header-actions .primary{white-space:nowrap}
+.eyebrow{white-space:nowrap}
+.primary{white-space:nowrap}
+
+/* ─────────── Forms: grid, checkboxes, inline errors ─────────── */
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.form-grid>.wide{grid-column:1/-1}
+label.check{display:flex;align-items:center;gap:8px;font-weight:500;margin:10px 0;color:#61736b}
+label.check input{width:auto;margin:0;accent-color:#2c715d}
+.form-error{color:#a63c2f;font-size:11px;margin:10px 0 0}
+.row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.row-actions .outline,.row-actions .primary,.row-actions .danger,.row-actions .quiet{margin-top:0}
+.row-actions .quiet{padding:8px 11px;border-radius:6px;display:flex;align-items:center;gap:5px}
+.danger{border:1px solid #e8cdc7;border-radius:6px;padding:8px 11px;color:#a63c2f;font-size:11px;display:flex;align-items:center;gap:5px;background:#fdf6f5}
+.danger:hover{border-color:#d8a89c;background:#fbeceb}
+.danger:disabled,.outline:disabled,.primary:disabled{opacity:.5;cursor:default}
+.notice{background:#eef4f1;border:1px solid #dde9e3;border-radius:8px;padding:10px 12px;font-size:11px;color:#4d6159;margin:0 0 12px}
+.notice.warn{background:#fdf6ec;border-color:#efe0c8;color:#8a6a3c}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;border-radius:20px;padding:3px 8px;background:#eef2f0;color:#5d726a}
+.badge.green{background:#e6f2ed;color:#2f7a60}
+.badge.warn{background:#f8f0e6;color:#9b7547}
+
+/* ─────────── Confirm blocks (void, payment, cancel) ─────────── */
+.confirm{background:#fbf7f4;border:1px solid #ecdfd6;border-radius:9px;padding:14px;margin:14px 0;display:grid;gap:4px}
+.confirm.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.confirm p{margin:0 0 6px;font-size:12px;color:#5d5148;grid-column:1/-1}
+
+/* ─────────── Transaction detail ─────────── */
+.modal.detail{width:min(560px,calc(100% - 24px));max-height:88vh;overflow:auto}
+.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0}
+.detail-grid>div{display:grid;gap:3px}
+.detail-grid dt{color:#85968f;font-size:10px;text-transform:uppercase;letter-spacing:.08em;font-weight:700}
+.detail-grid dd{margin:0;font-size:13px;color:#2b3f38}
+.detail-grid dd small{color:#85968f}
+.detail-audit{border-top:1px solid #edf1ef;margin-top:20px;padding-top:14px}
+.detail-audit .label{display:flex;align-items:center;gap:5px}
+.detail-audit ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.detail-audit li{font-size:11px;color:#61736b;padding:6px 8px;background:#f7f9f8;border-radius:6px}
+.receipt-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:11px;color:#4d6159;background:#f7f9f8;border-radius:7px;padding:9px 11px;margin:14px 0 0}
+.receipt-attach{border-top:1px solid #edf1ef;margin-top:18px;padding-top:14px}
+.receipt-attach .label{display:flex;align-items:center;gap:5px}
+.receipt-attach .muted{margin:6px 0 10px;line-height:1.55}
+.receipt-attach-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.receipt-attach-row input{margin-top:0}
+
+/* ─────────── Clickable list rows (invoices, search) ─────────── */
+.tx-row-button{display:block;width:100%;text-align:left;border-top:1px solid #edf1ef}
+.tx-row-button:hover .tx-name strong{color:#1d5746}
+.tx-row-button:first-child{border-top:0}
+
+/* ─────────── Split / list sections ─────────── */
+.split-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pending-list{display:grid;margin-top:6px}
+.pending-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid #edf1ef}
+.pending-row .person{border-top:0;padding:0}
+.account-totals{display:flex;flex-wrap:wrap;gap:18px;align-items:baseline;margin-top:16px;padding-top:14px;border-top:1px solid #edf1ef}
+.account-totals>div{display:grid;gap:3px}
+.account-totals strong{font-family:'Space Grotesk';font-size:19px}
+.breakdown{display:grid;gap:10px;margin-top:14px}
+.breakdown-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12px}
+.breakdown-row .budget-bar{grid-column:1/-1}
+.aging-row{display:grid;grid-template-columns:minmax(0,1fr) 90px auto;gap:10px;align-items:center;font-size:12px;padding:9px 0;border-top:1px solid #edf1ef}
+.aging-row:first-child{border-top:0}
+.estimated{color:#9b7547;font-size:10px}
+.known{color:#2f7a60;font-size:10px}
+.footer-note{color:#85968f;font-size:11px;margin-top:14px}
+.sheet-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:11px;color:#61736b;max-height:160px;overflow:auto}
+.sheet-list li{background:#f7f9f8;border-radius:5px;padding:4px 7px}
+
+/* ─────────── Clients ─────────── */
+.client-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.client-card{background:#fff;border:1px solid #e4ebe7;border-radius:10px;padding:16px;display:grid;gap:8px}
+.client-figures{display:flex;flex-wrap:wrap;gap:14px;font-size:11px;color:#61736b}
+.client-figures strong{font-family:'Space Grotesk';font-size:14px;color:#263c35}
+
+/* ─────────── Debts + forecast ─────────── */
+.debt-card{background:#fff;border:1px solid #e4ebe7;border-radius:10px;padding:16px;display:grid;gap:10px}
+.debt-card .budget-bar{height:6px}
+.forecast-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.forecast-card{background:#fff;border:1px solid #e4ebe7;border-radius:10px;padding:16px;display:grid;gap:6px}
+.forecast-lines,.forecast-items{display:grid;gap:7px;margin-top:10px}
+.forecast-lines>div,.forecast-items>div{display:flex;justify-content:space-between;gap:10px;font-size:12px}
+.forecast-lines span,.forecast-items span{color:#85968f}
+
+/* ─────────── Invoices ─────────── */
+.line-items{margin-top:8px;display:grid;gap:8px}
+.line-head,.line-row{display:grid;grid-template-columns:minmax(0,2.2fr) 74px 96px 74px 106px 30px;gap:8px;align-items:center}
+.line-head{color:#85968f;font-size:10px;text-transform:uppercase;letter-spacing:.07em;font-weight:700;padding-bottom:2px}
+.line-row input{margin-top:0}
+.line-row strong{font-size:12px;text-align:right;font-family:'Space Grotesk'}
+.line-items .icon-btn{width:28px;height:28px;justify-self:end}
+.line-items>.outline{justify-self:start}
+.totals{display:grid;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid #edf1ef}
+.totals>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.totals strong{font-family:'Space Grotesk';font-size:15px}
+.totals label{display:grid;grid-template-columns:auto 96px;align-items:center;gap:12px;margin:0}
+.totals label input{margin-top:0}
+.modal.invoice-print{width:min(720px,calc(100% - 24px));max-height:92vh;overflow:auto}
+.invoice-sheet{background:#fff;color:#1c2a25}
+.invoice-sheet>header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:1px solid #e6ece9;padding-bottom:16px;margin-bottom:16px}
+.invoice-sheet h1{font-size:22px;margin:0 0 8px}
+.invoice-sheet p{margin:2px 0;font-size:11px;color:#61736b}
+.invoice-meta{display:grid;gap:8px;text-align:right;min-width:150px}
+.invoice-meta>div{display:grid;gap:2px}
+.invoice-meta strong{font-size:12px}
+.invoice-billto{display:grid;gap:3px;margin-bottom:16px}
+.invoice-table{width:100%;border-collapse:collapse;font-size:11px}
+.invoice-table th{text-align:left;color:#85968f;text-transform:uppercase;letter-spacing:.07em;font-size:10px;padding:7px 6px;border-bottom:1px solid #e6ece9}
+.invoice-table td{padding:8px 6px;border-bottom:1px solid #f1f4f2}
+.invoice-table th:nth-child(n+2),.invoice-table td:nth-child(n+2){text-align:right}
+.invoice-totals{margin-left:auto;width:min(300px,100%);display:grid;gap:7px;margin-top:16px}
+.invoice-totals>div{display:flex;justify-content:space-between;gap:14px;font-size:12px;color:#4d6159}
+.invoice-totals strong{font-family:'Space Grotesk';color:#1c2a25}
+.invoice-totals .grand{border-top:1px solid #e6ece9;padding-top:8px;font-size:14px;color:#1c2a25}
+.invoice-sheet footer{margin-top:20px;padding-top:14px;border-top:1px solid #e6ece9;display:grid;gap:6px}
+.invoice-sheet footer p{margin:0;font-size:11px}
+.modal.invoice-print details{margin-top:18px;font-size:11px;color:#61736b}
+.modal.invoice-print ul{margin:8px 0 0;padding-left:18px;display:grid;gap:4px}
+
+/* ─────────── Settings ─────────── */
+.setting{display:grid;gap:6px;align-content:start}
+.setting h2{font-size:15px;margin-top:8px}
+.setting.wide{grid-column:1/-1}
+
+/* ─────────── Search field clear button ─────────── */
+.search-clear{flex:none;width:16px;height:16px;border-radius:50%;background:#e6ece9;color:#61736b;font-size:11px;line-height:1;display:grid;place-items:center}
+.search-clear:hover{background:#d7e3dd;color:#1d5746}
+:root[data-theme="dark"] .search-clear{background:#1a2822;color:#8fa09a}
+
+/* ─────────── Dark theme for the new surfaces ─────────── */
+:root[data-theme="dark"] .client-card,:root[data-theme="dark"] .debt-card,:root[data-theme="dark"] .forecast-card{background:#131f1a;border-color:#243630}
+:root[data-theme="dark"] .notice{background:#16241e;border-color:#24362c;color:#a8bdb2}
+:root[data-theme="dark"] .notice.warn{background:#241d12;border-color:#3a3020;color:#d3b581}
+:root[data-theme="dark"] .confirm{background:#1d1712;border-color:#3a2c23;color:#cbbba9}
+:root[data-theme="dark"] .danger{background:#251614;border-color:#4a2b25;color:#e8a396}
+:root[data-theme="dark"] .form-error{color:#e8a396}
+:root[data-theme="dark"] .detail-grid dd,:root[data-theme="dark"] .client-figures strong,:root[data-theme="dark"] .invoice-totals strong,:root[data-theme="dark"] .invoice-totals .grand{color:#dce7e1}
+:root[data-theme="dark"] .detail-audit li,:root[data-theme="dark"] .receipt-row,:root[data-theme="dark"] .sheet-list li{background:#16241e;color:#9fb3aa}
+:root[data-theme="dark"] .breakdown-row,:root[data-theme="dark"] .aging-row,:root[data-theme="dark"] .pending-row,:root[data-theme="dark"] .tx-row-button{border-top-color:#1f2f28}
+:root[data-theme="dark"] .account-totals,:root[data-theme="dark"] .totals,:root[data-theme="dark"] .line-items{border-top-color:#1f2f28}
+:root[data-theme="dark"] .invoice-sheet{background:#152119;color:#e6efe9}
+:root[data-theme="dark"] .invoice-sheet>header,:root[data-theme="dark"] .invoice-totals .grand,:root[data-theme="dark"] .invoice-sheet footer{border-color:#243630}
+:root[data-theme="dark"] .invoice-table th,:root[data-theme="dark"] .invoice-table td{border-color:#1f2f28}
+:root[data-theme="dark"] .invoice-table th,:root[data-theme="dark"] .invoice-sheet p,:root[data-theme="dark"] .invoice-totals>div{color:#8fa09a}
+:root[data-theme="dark"] .line-head,:root[data-theme="dark"] .detail-grid dt{color:#7f938a}
+:root[data-theme="dark"] .badge{background:#1d3028;color:#9fb3aa}
+:root[data-theme="dark"] .badge.green{background:#1a3329;color:#6cc09c}
+:root[data-theme="dark"] .badge.warn{background:#2a2214;color:#d3b581}
+:root[data-theme="dark"] .estimated{color:#d3b581}
+:root[data-theme="dark"] .known{color:#6cc09c}
+
+/* ─────────── Print: the invoice sheet only ─────────── */
+@media print{
+  body{background:#fff}
+  aside,header,.sidebar-backdrop,.toast,.chip-dev,.no-print,.palette,.search{display:none!important}
+  .app{display:block}
+  main{max-width:none;padding:0}
+  .overlay{position:static;background:none;display:block;padding:0}
+  .modal.invoice-print{width:100%;max-width:none;max-height:none;box-shadow:none;border-radius:0;padding:0;overflow:visible}
+  .invoice-sheet{padding:0}
+  .invoice-table th{color:#000}
+  .no-print{display:none!important}
+}
+
+/* ─────────── Responsive ─────────── */
+@media(max-width:900px){
+  .form-grid{grid-template-columns:minmax(0,1fr)}
+  .line-head{display:none}
+  .line-row{grid-template-columns:minmax(0,1fr) 1fr;gap:8px}
+  .line-row strong{text-align:left}
+  .split-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .detail-grid,.confirm.wide,.receipt-attach-row{grid-template-columns:minmax(0,1fr)}
+  .invoice-sheet>header{flex-direction:column;gap:12px}
+  .invoice-meta{text-align:left}
+  .account-totals{gap:14px}
+  .tx-row-button .tx-row{gap:8px}
+}
+
+/* ─────────── Kill-switch banner + pending status chip + theme toggle ─────────── */
+.banner{background:#fdf6ec;border:1px solid #efe0c8;border-radius:10px;padding:14px 16px;margin-bottom:18px;display:grid;gap:5px}
+.banner strong{font-size:12px;color:#8a6a3c}
+.banner p{margin:0;font-size:11px;color:#8a7a63;line-height:1.6}
+.badge.pending{background:#f8f0e6;color:#9b7547}
+:root[data-theme="dark"] .banner{background:#241d12;border-color:#3a3020}
+:root[data-theme="dark"] .banner strong{color:#d3b581}
+:root[data-theme="dark"] .banner p{color:#b39a72}
+/* The theme and language buttons must stay visible on narrow screens. */
+@media(max-width:900px){.icon-btn.keep{display:grid}}
+.theme-toggle svg{width:17px;height:17px}

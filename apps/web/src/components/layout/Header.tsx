@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Menu, Moon, Plus, Search, Sun } from 'lucide-react';
 import { PAGE_TITLE_KEYS, type PageKey } from '../../app/router';
 import { todayLine } from '../../lib/format';
@@ -5,6 +6,9 @@ import { useI18n } from '../../i18n';
 import { useTheme } from '../../lib/theme';
 
 const IS_MAC = typeof navigator === 'undefined' || /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
+/** Keystrokes are debounced so typing a description is one request, not twelve. */
+const DEBOUNCE_MS = 300;
 
 export function Header({
   page,
@@ -23,6 +27,17 @@ export function Header({
 }) {
   const { t, locale, setLocale } = useI18n();
   const { theme, toggleTheme } = useTheme();
+  const [draft, setDraft] = useState(query);
+
+  // Re-sync when the shell clears the query from elsewhere (e.g. navigation).
+  useEffect(() => setDraft(query), [query]);
+
+  useEffect(() => {
+    if (draft === query) return;
+    const timer = window.setTimeout(() => onQueryChange(draft), DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draft, query, onQueryChange]);
+
   return (
     <header>
       <button className="mobile-menu" onClick={onToggleNav} aria-label={t('header.navAria')}>
@@ -35,7 +50,18 @@ export function Header({
       <div className="header-actions">
         <div className="search">
           <Search size={16} />
-          <input aria-label={t('header.searchAria')} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder={t('header.search')} />
+          <input
+            aria-label={t('header.searchAria')}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder={t('header.search')}
+            type="search"
+          />
+          {draft && (
+            <button type="button" className="search-clear" onClick={() => setDraft('')} aria-label={t('transactions.clearFilters')}>
+              ×
+            </button>
+          )}
           <button type="button" className="kbd-btn" onClick={onOpenPalette} title={t('header.commandMenu')} aria-label={t('header.commandMenu')}>
             {IS_MAC ? '⌘K' : 'Ctrl K'}
           </button>

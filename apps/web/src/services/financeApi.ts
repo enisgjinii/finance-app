@@ -6,9 +6,9 @@ export const IS_MOCK = DATA_SOURCE === 'mock';
 let api: FinanceApi | null = null;
 
 /**
- * Single entry point to financial data. In sheets mode every call goes
- * through the server-side gateway (`/api/finance/*`); the browser holds no
- * Apps Script URL or token — only the httpOnly owner session cookie.
+ * Single entry point to financial data. In sheets mode every call goes through
+ * the server-side gateway (`/api/finance/*`); the browser holds no Apps Script
+ * URL or token — only the httpOnly owner session cookie.
  */
 export function getFinanceApi(): FinanceApi {
   if (!api) {

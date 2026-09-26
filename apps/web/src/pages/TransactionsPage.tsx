@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react';
-import type { TransactionType } from '@finance/engine';
-import type { PageProps } from '../app/router';
-import { useTransactions } from '../hooks/queries';
-import { TransactionRow } from '../components/common/TransactionRow';
+import { useI18n } from '../i18n';
+import type { MessageKey } from '../i18n/en';
 import { Select } from '../components/common/Select';
 import { SkeletonRows } from '../components/common/Skeleton';
 import { QueryError } from '../components/common/QueryState';
-import { monthLabel } from '../lib/format';
-import { useI18n } from '../i18n';
-import type { MessageKey } from '../i18n/en';
+import { TransactionRow } from '../components/common/TransactionRow';
+import { monthLabel, shortDate } from '../lib/format';
+import { useTransactions } from '../hooks/queries';
+import type { TransactionType } from '@finance/engine';
 
 const PAGE_SIZE = 50;
+
 const TYPE_KEYS: Record<string, MessageKey> = {
   income: 'type.income',
   expense: 'type.expense',
@@ -23,13 +23,24 @@ const TYPE_KEYS: Record<string, MessageKey> = {
   cardHold: 'type.cardHold',
 };
 
-export function TransactionsPage({ query, onAdd }: PageProps) {
+export function TransactionsPage({
+  query,
+  onAdd,
+  onOpenTransaction,
+}: {
+  query: string;
+  onAdd: () => void;
+  onOpenTransaction: (id: string) => void;
+}) {
   const { t, locale } = useI18n();
   const [page, setPage] = useState(1);
   const [month, setMonth] = useState('');
   const [account, setAccount] = useState('');
   const [category, setCategory] = useState('');
   const [type, setType] = useState('');
+  const [scope, setScope] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
 
   const result = useTransactions({
     page,
@@ -38,11 +49,18 @@ export function TransactionsPage({ query, onAdd }: PageProps) {
     month: month || undefined,
     account: account || undefined,
     category: category || undefined,
-    type: (type || undefined) as TransactionType | undefined,
+    type: type || undefined,
+    scope: scope || undefined,
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
   });
 
   const facets = result.data?.facets;
   const totalPages = result.data ? Math.max(1, Math.ceil(result.data.total / PAGE_SIZE)) : 1;
+  const reset = (setter: (value: string) => void) => (value: string) => {
+    setter(value);
+    setPage(1);
+  };
 
   return (
     <section className="page">
@@ -56,48 +74,80 @@ export function TransactionsPage({ query, onAdd }: PageProps) {
           {t('actions.addTransaction')}
         </button>
       </div>
+
       <div className="toolbar">
         <div className="search inline">
           <Search size={16} />
-          <input value={query} readOnly placeholder={t('transactions.searchPlaceholder')} />
+          <input value={query} readOnly placeholder={t('transactions.searchPlaceholder')} aria-label={t('transactions.searchPlaceholder')} />
         </div>
         <Select
           value={month}
           ariaLabel={t('transactions.allMonths')}
-          onChange={(next) => { setMonth(next); setPage(1); }}
-          options={[
-            { value: '', label: t('transactions.allMonths') },
-            ...(facets?.months ?? []).map((m) => ({ value: m, label: monthLabel(m, locale) })),
-          ]}
+          onChange={reset(setMonth)}
+          options={[{ value: '', label: t('transactions.allMonths') }, ...(facets?.months ?? []).map((m) => ({ value: m, label: monthLabel(m, locale) }))]}
         />
         <Select
           value={account}
           ariaLabel={t('transactions.allAccounts')}
-          onChange={(next) => { setAccount(next); setPage(1); }}
-          options={[
-            { value: '', label: t('transactions.allAccounts') },
-            ...(facets?.accounts ?? []).map((a) => ({ value: a, label: a })),
-          ]}
+          onChange={reset(setAccount)}
+          options={[{ value: '', label: t('transactions.allAccounts') }, ...(facets?.accounts ?? []).map((a) => ({ value: a, label: a }))]}
         />
         <Select
           value={category}
           ariaLabel={t('transactions.allCategories')}
-          onChange={(next) => { setCategory(next); setPage(1); }}
-          options={[
-            { value: '', label: t('transactions.allCategories') },
-            ...(facets?.categories ?? []).map((c) => ({ value: c, label: c })),
-          ]}
+          onChange={reset(setCategory)}
+          options={[{ value: '', label: t('transactions.allCategories') }, ...(facets?.categories ?? []).map((c) => ({ value: c, label: c }))]}
         />
         <Select
           value={type}
           ariaLabel={t('transactions.allTypes')}
-          onChange={(next) => { setType(next); setPage(1); }}
+          onChange={reset(setType)}
           options={[
             { value: '', label: t('transactions.allTypes') },
-            ...(facets?.types ?? []).map((txType) => ({ value: txType, label: TYPE_KEYS[txType] ? t(TYPE_KEYS[txType]) : txType })),
+            ...(facets?.types ?? []).map((txType) => ({ value: txType, label: t(TYPE_KEYS[txType] ?? 'type.expense') })),
+          ]}
+        />
+        <Select
+          value={scope}
+          ariaLabel={t('transactions.allScopes')}
+          onChange={reset(setScope)}
+          options={[
+            { value: '', label: t('transactions.allScopes') },
+            { value: 'personal', label: t('modal.personal') },
+            { value: 'business', label: t('modal.business') },
+            { value: 'mixed', label: t('modal.mixed') },
           ]}
         />
       </div>
+
+      <div className="toolbar">
+        <label>
+          {t('transactions.from')}
+          <input type="date" value={startDate} onChange={(event) => reset(setStartDate)(event.target.value)} max={endDate || undefined} />
+        </label>
+        <label>
+          {t('transactions.to')}
+          <input type="date" value={endDate} onChange={(event) => reset(setEndDate)(event.target.value)} min={startDate || undefined} />
+        </label>
+        {(startDate || endDate || month || account || category || type || scope) && (
+          <button
+            className="link"
+            onClick={() => {
+              setStartDate('');
+              setEndDate('');
+              setMonth('');
+              setAccount('');
+              setCategory('');
+              setType('');
+              setScope('');
+              setPage(1);
+            }}
+          >
+            {t('transactions.clearFilters')}
+          </button>
+        )}
+      </div>
+
       <div className="panel table">
         {result.isPending ? (
           <SkeletonRows count={6} />
@@ -106,17 +156,25 @@ export function TransactionsPage({ query, onAdd }: PageProps) {
         ) : result.data && result.data.items.length ? (
           <>
             {result.data.items.map((tx) => (
-              <TransactionRow t={tx} key={tx.id} />
+              <button type="button" className="tx-row-button" key={tx.id} onClick={() => onOpenTransaction(tx.id)}>
+                <TransactionRow t={tx} />
+              </button>
             ))}
             <div className="pager">
               <button className="quiet" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                 <ChevronLeft size={14} /> {t('pager.previous')}
               </button>
-              <span className="muted">{t('pager.info', { page, totalPages, total: result.data.total.toLocaleString(locale === 'sq' ? 'sq-AL' : 'en-GB') })}</span>
+              <span className="muted">
+                {t('pager.info', { page, totalPages, total: result.data.total.toLocaleString(locale === 'sq' ? 'sq-AL' : 'en-GB') })}
+                {result.isFetching ? ` · ${t('common.loading')}` : ''}
+              </span>
               <button className="quiet" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 {t('pager.next')} <ChevronRight size={14} />
               </button>
             </div>
+            <p className="muted footer-note">
+              {t('transactions.legacyNote')} {shortDate(result.data.items[result.data.items.length - 1].date, locale)}
+            </p>
           </>
         ) : (
           <div className="empty-state">
@@ -129,3 +187,5 @@ export function TransactionsPage({ query, onAdd }: PageProps) {
     </section>
   );
 }
+
+export type { TransactionType };

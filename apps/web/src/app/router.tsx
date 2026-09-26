@@ -1,24 +1,21 @@
 import type { ComponentType } from 'react';
-import { Activity, BriefcaseBusiness, Car, LayoutDashboard, Receipt, Settings, Wallet } from 'lucide-react';
-import { AccountsPage } from '../pages/AccountsPage';
-import { BusinessPage } from '../pages/BusinessPage';
-import { DashboardPage } from '../pages/DashboardPage';
-import { InvoicesPage } from '../pages/InvoicesPage';
-import { PlanningPage } from '../pages/PlanningPage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { TransactionsPage } from '../pages/TransactionsPage';
+import { Activity, BriefcaseBusiness, Car, LayoutDashboard, Receipt, Settings as SettingsIcon, Wallet } from 'lucide-react';
 import type { MessageKey } from '../i18n/en';
 
 export type PageKey = 'Overview' | 'Transactions' | 'Accounts' | 'Business' | 'Planning' | 'Invoices' | 'Settings';
 
 export type ScopeFilter = 'all' | 'personal' | 'business';
 
+/** Everything the shell owns and hands to a page. */
 export type PageProps = {
   scope: ScopeFilter;
-  setScope: (s: ScopeFilter) => void;
-  onNavigate: (p: PageKey) => void;
-  onAdd: () => void;
+  setScope: (scope: ScopeFilter) => void;
+  onNavigate: (page: PageKey) => void;
+  /** Opens the transaction editor, optionally pre-filled for a new record. */
+  onAdd: (preset?: { type?: 'expense' | 'income' }) => void;
+  /** Global search text from the header. */
   query: string;
+  onOpenTransaction: (id: string) => void;
   notify: (message: string) => void;
 };
 
@@ -30,7 +27,7 @@ export const NAV_PAGES: { key: PageKey; labelKey: MessageKey; Icon: ComponentTyp
   { key: 'Business', labelKey: 'nav.business', Icon: BriefcaseBusiness },
   { key: 'Planning', labelKey: 'nav.planning', Icon: Car },
   { key: 'Invoices', labelKey: 'nav.invoices', Icon: Receipt },
-  { key: 'Settings', labelKey: 'nav.settings', Icon: Settings },
+  { key: 'Settings', labelKey: 'nav.settings', Icon: SettingsIcon },
 ];
 
 /** Header <h1> title per page (Overview uses the greeting instead). */
@@ -42,15 +39,4 @@ export const PAGE_TITLE_KEYS: Record<PageKey, MessageKey> = {
   Planning: 'planning.title',
   Invoices: 'invoices.title',
   Settings: 'settings.title',
-};
-
-/** Simple in-memory page registry — the prototype had no URLs, so none were invented for it. */
-export const PAGE_COMPONENTS: Record<PageKey, ComponentType<PageProps>> = {
-  Overview: DashboardPage,
-  Transactions: TransactionsPage,
-  Accounts: AccountsPage,
-  Business: BusinessPage,
-  Planning: PlanningPage,
-  Invoices: InvoicesPage,
-  Settings: SettingsPage,
 };

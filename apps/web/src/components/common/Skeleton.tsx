@@ -57,3 +57,10 @@ export function SkeletonRows({ count = 5, h = 55, gap = 10 }: { count?: number; 
     </div>
   );
 }
+
+/** Generic panel-shaped placeholder for secondary sections (analytics, forecast). */
+export function SkeletonPanel({ height = 180 }: { height?: number }) {
+  return (
+    <div className="sk-panel" style={{ height }} aria-busy="true" />
+  );
+}
