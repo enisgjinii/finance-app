@@ -85,7 +85,7 @@ const check = (name, condition, detail) => {
 
 /** Any string in the UI that looks like a dictionary key rather than copy. */
 const RAW_KEY_PATTERN =
-  /\b(?:accounts|analytics|business|carGoal|cashflow|clients|common|debt|detail|dialog|editor|errors|forecast|invoices|killSwitch|nav|palette|pending|planning|scope|search|settings|toast|transactions|type)\.[a-zA-Z][a-zA-Z0-9_]*\b/g;
+  /\b(?:accounts|analytics|business|carGoal|cashflow|clients|common|debt|detail|dialog|editor|errors|forecast|invoices|killSwitch|mcp|nav|palette|pending|planning|scope|search|settings|toast|transactions|type)\.[a-zA-Z][a-zA-Z0-9_]*\b/g;
 
 async function main() {
   const chromePath = findChrome();
@@ -144,7 +144,7 @@ async function main() {
       { timeout: 15_000 },
     );
 
-    const navLabels = ['Overview', 'Transactions', 'Accounts', 'Business', 'Planning', 'Invoices', 'Settings'];
+    const navLabels = ['Overview', 'Transactions', 'Accounts', 'Business', 'Planning', 'Invoices', 'Settings', 'AI & MCP'];
 
     for (const label of navLabels) {
       cdp.events.length = 0;
