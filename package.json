@@ -28,7 +28,11 @@
     "check:i18n": "node tests/web/i18n-keys.mjs",
     "check:node": "node scripts/ci/require-node-version.mjs",
     "check:bundle-size": "node scripts/ci/check-bundle-size.mjs",
-    "check:secrets-history": "node scripts/ci/secret-history-scan.mjs"
+    "check:secrets-history": "node scripts/ci/secret-history-scan.mjs",
+    "supabase:migrate": "supabase db push",
+    "supabase:import": "node scripts/supabase/import-from-sheets.mjs",
+    "supabase:import:dry": "node scripts/supabase/import-from-sheets.mjs --dry-run",
+    "supabase:verify": "node scripts/supabase/verify.mjs"
   },
   "type": "module",
   "engines": {

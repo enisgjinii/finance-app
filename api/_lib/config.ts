@@ -5,6 +5,11 @@
 export type GatewayConfig = {
   appsScriptUrl: string;
   appsScriptToken: string;
+  /** Primary persistence backend. Apps Script remains available for migration and Drive metadata. */
+  dataBackend: 'apps-script' | 'supabase';
+  /** Server-only Supabase project URL and service-role key. */
+  supabaseUrl: string;
+  supabaseServiceRoleKey: string;
   ownerEmail: string;
   googleClientId: string;
   sessionSecret: string;
@@ -28,12 +33,14 @@ export type GatewayConfig = {
   mcpSharedSecret: string;
 };
 
-/** Auth requires all three; finance requires the two Apps Script values. */
+/** Auth requires all three; finance accepts either configured storage backend. */
 export const authConfigured = (config: GatewayConfig): boolean =>
   Boolean(config.googleClientId && config.sessionSecret && config.ownerEmail);
 
 export const financeConfigured = (config: GatewayConfig): boolean =>
-  Boolean(config.appsScriptUrl && config.appsScriptToken);
+  config.dataBackend === 'supabase'
+    ? Boolean(config.supabaseUrl && config.supabaseServiceRoleKey)
+    : Boolean(config.appsScriptUrl && config.appsScriptToken);
 
 export const writeBlockReason = (config: GatewayConfig): string | undefined => {
   if (config.writesEnabled) return undefined;
@@ -72,9 +79,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     (env.VERCEL_ENV && env.VERCEL_ENV !== 'development' ? true : false) || env.NODE_ENV === 'production';
   // Fail-safe: writes stay OFF unless the variable is explicitly "true".
   const writesFlag = (env.FINANCE_WRITES_ENABLED ?? '').trim().toLowerCase();
+  const backend = (env.FINANCE_DATA_BACKEND ?? 'apps-script').trim().toLowerCase() === 'supabase' ? 'supabase' : 'apps-script';
   return {
     appsScriptUrl: (env.APPS_SCRIPT_URL ?? '').trim(),
     appsScriptToken: (env.APPS_SCRIPT_API_TOKEN ?? '').trim(),
+    dataBackend: backend,
+    supabaseUrl: (env.SUPABASE_URL ?? '').trim().replace(/\/$/, ''),
+    supabaseServiceRoleKey: (env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim(),
     ownerEmail: (env.OWNER_EMAIL ?? '').trim().toLowerCase(),
     googleClientId: (env.GOOGLE_CLIENT_ID ?? '').trim(),
     sessionSecret: (env.SESSION_SECRET ?? '').trim(),
@@ -99,7 +110,13 @@ export function validateProductionConfig(config: GatewayConfig): ConfigProblem[]
     problems.push({ code: 'auth_not_configured', message: 'OWNER_EMAIL, GOOGLE_CLIENT_ID and SESSION_SECRET are all required in production.' });
   }
   if (!financeConfigured(config)) {
-    problems.push({ code: 'config_missing', message: 'APPS_SCRIPT_URL and APPS_SCRIPT_API_TOKEN are required in production.' });
+    problems.push({
+      code: 'config_missing',
+      message:
+        config.dataBackend === 'supabase'
+          ? 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required when FINANCE_DATA_BACKEND=supabase.'
+          : 'APPS_SCRIPT_URL and APPS_SCRIPT_API_TOKEN are required when FINANCE_DATA_BACKEND=apps-script.',
+    });
   }
   if (config.sessionSecret && config.sessionSecret.length < 32) {
     problems.push({ code: 'config_missing', message: 'SESSION_SECRET must be at least 32 characters. Generate one with `openssl rand -hex 32`.' });

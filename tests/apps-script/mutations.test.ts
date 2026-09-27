@@ -676,6 +676,17 @@ const readyWithDrive = (driveFiles: Record<string, { name: string; mimeType: str
   return h;
 };
 
+test('Drive receipt metadata can be resolved read-only for the Supabase backend', () => {
+  const h = ready();
+  const response = h.post({ action: 'getDriveFileMetadata', params: { fileId: '1MockReceipt0000000000000001' } });
+  assert.equal(response.ok, true);
+  const ref = response.data as { fileId: string; fileName: string; mimeType: string; size: number };
+  assert.equal(ref.fileId, '1MockReceipt0000000000000001');
+  assert.equal(ref.fileName, 'receipt.pdf');
+  assert.equal(ref.mimeType, 'application/pdf');
+  assert.equal(ref.size, 12_345);
+});
+
 test('a receipt is attached with metadata resolved from Drive, not from the request', () => {
   const h = ready();
   const created = entityOf(createTx(h, { type: 'expense', amountCents: 3500, date: '2026-09-26', description: 'Market', account: 'Cash' }));

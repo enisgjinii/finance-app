@@ -17,6 +17,9 @@ const silent = () => undefined;
 const baseConfig = (over: Partial<GatewayConfig> = {}): GatewayConfig => ({
   appsScriptUrl: 'https://script.google.com/macros/s/TEST/exec',
   appsScriptToken: 'server-only-token',
+  dataBackend: 'apps-script',
+  supabaseUrl: '',
+  supabaseServiceRoleKey: '',
   ownerEmail: 'owner@example.com',
   googleClientId: 'client-id.apps.googleusercontent.com',
   sessionSecret: SECRET,
@@ -894,4 +897,18 @@ test('a wrong shared secret is rejected, and a near-miss of a different length i
     const response = await handleGateway(req({ headers: { authorization: `Bearer ${candidate}` } }), deps({ config }));
     assert.equal(response.status, 401, `candidate: "${candidate}"`);
   }
+});
+
+test('production config accepts Supabase as the finance backend without Apps Script credentials', () => {
+  const problems = validateProductionConfig(baseConfig({
+    isProduction: true,
+    dataBackend: 'supabase',
+    supabaseUrl: 'https://finance-test.supabase.co',
+    supabaseServiceRoleKey: 'service-role-test',
+    appsScriptUrl: '',
+    appsScriptToken: '',
+    sessionSecret: 'x'.repeat(40),
+  }));
+  assert.equal(problems.some((problem) => problem.message.includes('SUPABASE')), false);
+  assert.equal(problems.some((problem) => problem.message.includes('APPS_SCRIPT')), false);
 });

@@ -39,7 +39,7 @@ import {
   type Transaction,
 } from '@finance/engine';
 import { authConfigured, financeConfigured, loadConfig, validateProductionConfig, writeBlockReason, type GatewayConfig } from './config.ts';
-import { callRead, callWrite } from './apps-script.ts';
+import { ReadSnapshot, probeFinance, readFinance, searchFinance, writeFinance } from './storage.ts';
 import { cacheKey, sharedCache, type KeyValueCache } from './memory-cache.ts';
 import { anonymousRateLimiter, createRateLimiter, sharedRateLimiter, type RateLimiter } from './rate-limit.ts';
 import { jsonLogger, routeOf, type Logger } from './logger.ts';
@@ -55,10 +55,8 @@ import { GatewayError, gatewayError, type GatewayRequest, type GatewayResponse }
  *   Web / Mobile / MCP
  *        ↓ httpOnly session cookie, or a scoped MCP bearer token
  *   api/_lib/handler.ts      ← you are here: auth, validate, cache, rate limit
- *        ↓ server-only Apps Script POST
- *   Code.gs + Lib.gs         ← LockService, idempotency, audit
- *        ↓
- *   Google Sheet
+ *        ↓ server-only storage adapter
+ *   Supabase (primary) OR Apps Script (rollback/migration)
  */
 
 /* ─────────────────────────── types ─────────────────────────── */
@@ -289,12 +287,12 @@ async function handleAuthSession(req: GatewayRequest, config: GatewayConfig, dep
 const STALE_TTL_SECONDS = 900;
 
 /** Fetch one upstream read through the cache, with a stale fallback. */
-async function cachedRead(segment: string, query: Record<string, string>, config: GatewayConfig, deps: Deps, cache: KeyValueCache): Promise<{ value: unknown; stale: boolean }> {
+async function cachedRead(segment: string, query: Record<string, string>, config: GatewayConfig, deps: Deps, cache: KeyValueCache, snapshot: ReadSnapshot): Promise<{ value: unknown; stale: boolean }> {
   const key = cacheKey(segment, query);
   try {
     // Never join a pre-write read from another request. A mutation may have
     // completed on another instance while that older read is still in flight.
-    const data = await callRead(READ_ACTIONS[segment], query, config, deps.fetchAppsScript ?? fetch);
+    const data = await readFinance(segment, query, config, deps.fetchAppsScript ?? fetch, snapshot);
     const encoded = JSON.stringify(data);
     cache.put(`stale:${key}`, encoded, STALE_TTL_SECONDS);
     return { value: data, stale: false };
@@ -308,35 +306,28 @@ async function cachedRead(segment: string, query: Record<string, string>, config
   }
 }
 
-/**
- * Check that the deployed Apps Script is the version this gateway expects.
- *
- * The common setup fault is a Web App deployed from an older revision: the
- * endpoint is reachable, the token works, and any action added since answers
- * `invalid_action`. Naming that here turns a confusing "cannot reach the
- * service" on an arbitrary screen into one actionable line in diagnostics.
- *
- * One probe, not one per action: this runs on a health call and every round trip
- * to Apps Script costs over a second. `PROBE_ACTION` is deliberately a late
- * addition, so a stale deployment fails the probe; the screen that needs a
- * different missing action reports that one by name.
- */
-const PROBE_ACTION = 'getForecastInput';
+/** Read segments a derived response is composed from. */
+type DerivedInput = 'accounts' | 'dashboard' | 'pending' | 'debts' | 'budget' | 'car-goal' | 'invoices' | 'recurring' | 'clients' | 'transactions';
 
-async function probeAppsScript(config: GatewayConfig, deps: Deps): Promise<{ appsScript?: { reachable: boolean; error?: string; outdated?: boolean; missingAction?: string } }> {
-  if (!config.appsScriptUrl || !config.appsScriptToken) {
-    return { appsScript: { reachable: false, error: 'APPS_SCRIPT_URL and APPS_SCRIPT_API_TOKEN are not set on the server.' } };
-  }
-  try {
-    await callRead(PROBE_ACTION, {}, config, deps.fetchAppsScript ?? fetch);
-    return { appsScript: { reachable: true } };
-  } catch (failure) {
-    if (failure instanceof GatewayError && failure.code === 'invalid_action') {
-      return { appsScript: { reachable: true, outdated: true, missingAction: PROBE_ACTION } };
-    }
-    return { appsScript: { reachable: false, error: failure instanceof Error ? failure.message : String(failure) } };
-  }
-}
+/**
+ * Only the inputs a derived response actually uses.
+ *
+ * `overview` needs four reads, not nine, and `search` needs none when the backend
+ * can filter in the database. Fetching exactly what is used is what keeps a
+ * dashboard load from turning into a fan-out of identical upstream calls, and the
+ * per-request snapshot means the inputs that ARE shared are fetched once.
+ */
+const DERIVED_INPUTS: Record<string, DerivedInput[]> = {
+  overview: ['dashboard', 'debts', 'budget', 'car-goal'],
+  'analytics-live': ['dashboard', 'pending', 'debts', 'budget', 'car-goal', 'invoices', 'recurring', 'transactions'],
+  forecast: ['dashboard', 'pending', 'budget', 'invoices', 'recurring', 'transactions'],
+  search: ['dashboard', 'pending', 'debts', 'budget', 'car-goal', 'invoices', 'recurring', 'clients', 'transactions'],
+};
+
+const DERIVED_PARAMS: Partial<Record<DerivedInput, Record<string, string>>> = {
+  invoices: { page: '1', pageSize: '200' },
+  transactions: { page: '1', pageSize: '200' },
+};
 
 async function handleDerived(
   segment: string,
@@ -357,45 +348,50 @@ async function handleDerived(
         writeBlockReason: writeBlockReason(config),
         authConfigured: authConfigured(config),
         financeConfigured: financeConfigured(config),
+        backend: config.dataBackend,
         ownerEmail: config.ownerEmail || undefined,
         appSheets: (deps.appSheets ?? []).map((name) => ({ name, exists: true, managed: true })),
         ...(configProblems.length ? { configProblems } : {}),
-        ...(await probeAppsScript(config, deps)),
+        ...(await probeFinance(config, deps.fetchAppsScript ?? fetch)),
       }),
       stale: false,
     };
   }
 
-  const [accountsRes, dashboardRes, pendingRes, debtsRes, budgetRes, carGoalRes, invoicesRes, recurringRes, clientsRes] = await Promise.all([
-    cachedRead('accounts', {}, config, deps, cache),
-    cachedRead('dashboard', {}, config, deps, cache),
-    cachedRead('pending', {}, config, deps, cache),
-    cachedRead('debts', {}, config, deps, cache),
-    cachedRead('budget', {}, config, deps, cache),
-    cachedRead('car-goal', {}, config, deps, cache),
-    cachedRead('invoices', { page: '1', pageSize: '200' }, config, deps, cache),
-    cachedRead('recurring', {}, config, deps, cache),
-    cachedRead('clients', {}, config, deps, cache),
-  ]);
+  const searchLimit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20) || 20));
+  if (segment === 'search') {
+    const needle = String(req.query.q ?? '').trim().toLowerCase();
+    if (!needle) return { value: SearchResultSchema.parse({ query: '', total: 0, truncated: false, groups: [] }), stale: false };
+    // A database-backed search answers in one indexed round trip. Backends
+    // without one (Apps Script) fall through to the composition below.
+    const native = await searchFinance(needle, searchLimit, config, deps.fetchAppsScript ?? fetch);
+    if (native) return { value: SearchResultSchema.parse(native), stale: false };
+  }
 
-  const inputsStale = [accountsRes, dashboardRes, pendingRes, debtsRes, budgetRes, carGoalRes, invoicesRes, recurringRes, clientsRes].some((result) => result.stale);
+  const plan = DERIVED_INPUTS[segment] ?? [];
+  // One snapshot per gateway request: repeated reads of the same collection
+  // inside this request are served once, and nothing survives the request.
+  const snapshot = new ReadSnapshot();
+  const results = await Promise.all(
+    plan.map((input) => cachedRead(input, DERIVED_PARAMS[input] ?? {}, config, deps, cache, snapshot)),
+  );
+  const inputs = new Map(plan.map((input, index) => [input, results[index]]));
+  const inputsStale = results.some((result) => result.stale);
+  const value = (input: DerivedInput): unknown => inputs.get(input)!.value;
 
-  void accountsRes;
-  const dashboard = DashboardSchema.parse(dashboardRes.value);
-  const pending = (pendingRes.value as { items: PendingPayment[] }).items;
-  const debts = (debtsRes.value as { items: Debt[] }).items;
-  const budget = BudgetSchema.parse(budgetRes.value);
-  const carGoal = CarGoalSchema.parse(carGoalRes.value);
-  const invoices = (invoicesRes.value as { items: Invoice[] }).items;
-  const recurring = (recurringRes.value as { items: RecurringRule[] }).items;
-  const clients = (clientsRes.value as { items: Client[] }).items;
+  const dashboard = DashboardSchema.parse(value('dashboard'));
+  const asOf = dashboard.asOf;
+  const month = dashboard.month;
 
   if (segment === 'overview') {
+    const debts = (value('debts') as { items: Debt[] }).items;
+    const budget = BudgetSchema.parse(value('budget'));
+    const carGoal = CarGoalSchema.parse(value('car-goal'));
     const utilization = calculateBudgetUtilization(budget);
     return {
       value: OverviewSchema.parse({
-        asOf: dashboard.asOf,
-        month: dashboard.month,
+        asOf,
+        month,
         balances: dashboard.totalBalance,
         availableMoneyCents: dashboard.availableMoneyCents,
         monthlyIncomeCents: dashboard.monthlyIncome[currency] ?? 0,
@@ -417,13 +413,15 @@ async function handleDerived(
     };
   }
 
-  // Every remaining derived read needs the ledger.
-  const transactionsRes = await cachedRead('transactions', { page: '1', pageSize: '200' }, config, deps, cache);
-  const transactions = (transactionsRes.value as { items: Transaction[] }).items;
-  const asOf = dashboard.asOf;
-  const month = dashboard.month;
+  const pending = (value('pending') as { items: PendingPayment[] }).items;
+  const budget = BudgetSchema.parse(value('budget'));
+  const transactions = (value('transactions') as { items: Transaction[] }).items;
+  const invoices = (value('invoices') as { items: Invoice[] }).items;
+  const recurring = (value('recurring') as { items: RecurringRule[] }).items;
 
   if (segment === 'analytics-live') {
+    const debts = (value('debts') as { items: Debt[] }).items;
+    const carGoal = CarGoalSchema.parse(value('car-goal'));
     const forecast30 = calculateForecast(
       { asOf, startingBalanceCents: dashboard.totalBalance[currency] ?? 0, currency, transactions, pending, invoices, recurring, budget },
       [30],
@@ -450,7 +448,7 @@ async function handleDerived(
         incomeByProject: incomeByProject(transactions, currency),
         expenseByCategory: expenseByCategory(transactions, currency),
       }),
-      stale: inputsStale || transactionsRes.stale,
+      stale: inputsStale,
     };
   }
 
@@ -471,49 +469,49 @@ async function handleDerived(
           budget,
         }),
       }),
-      stale: inputsStale || transactionsRes.stale,
+      stale: inputsStale,
     };
   }
 
   if (segment === 'search') {
     const needle = String(req.query.q ?? '').trim().toLowerCase();
-    const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20) || 20));
-    if (!needle) return { value: SearchResultSchema.parse({ query: '', total: 0, truncated: false, groups: [] }), stale: false };
+    const debts = (value('debts') as { items: Debt[] }).items;
+    const clientList = (value('clients') as { items: Client[] }).items;
     const matches = (text: string) => text.toLowerCase().includes(needle);
     const groups: { kind: string; items: Record<string, unknown>[] }[] = [];
 
     const tx = transactions
       .filter((t) => matches([t.description, t.account, t.category, t.note ?? '', t.client ?? '', t.project ?? ''].join(' ')))
-      .slice(0, limit)
+      .slice(0, searchLimit)
       .map((t) => ({ kind: 'transaction' as const, id: t.id, title: t.description, subtitle: `${t.account} · ${t.category}`, amountCents: toCents(t.amount), currency: t.currency, date: t.date }));
     if (tx.length) groups.push({ kind: 'transaction', items: tx });
 
     const inv = invoices
       .filter((i) => matches([i.invoiceNumber, i.clientName, i.clientCompany ?? '', i.clientEmail ?? ''].join(' ')))
-      .slice(0, limit)
+      .slice(0, searchLimit)
       .map((i) => ({ kind: 'invoice' as const, id: i.id, title: i.invoiceNumber, subtitle: i.clientName, amountCents: i.remainingCents, currency: i.currency, date: i.issueDate }));
     if (inv.length) groups.push({ kind: 'invoice', items: inv });
 
     const pend = pending
       .filter((p) => matches([p.client, p.note ?? ''].join(' ')))
-      .slice(0, limit)
+      .slice(0, searchLimit)
       .map((p) => ({ kind: 'pending' as const, id: p.id, title: p.client, subtitle: p.note, amountCents: p.amountCents, currency: p.currency, date: p.addedAt }));
     if (pend.length) groups.push({ kind: 'pending', items: pend });
 
     const dbt = debts
       .filter((d) => matches([d.creditor, d.type, d.note ?? ''].join(' ')))
-      .slice(0, limit)
+      .slice(0, searchLimit)
       .map((d) => ({ kind: 'debt' as const, id: d.id, title: d.creditor, subtitle: d.type, amountCents: d.remainingAmountCents, currency: 'EUR' as const }));
     if (dbt.length) groups.push({ kind: 'debt', items: dbt });
 
-    const cl = clients
+    const cl = clientList
       .filter((c) => matches([c.name, c.company ?? '', c.email ?? ''].join(' ')))
-      .slice(0, limit)
+      .slice(0, searchLimit)
       .map((c) => ({ kind: 'client' as const, id: c.id, title: c.name, subtitle: c.company }));
     if (cl.length) groups.push({ kind: 'client', items: cl });
 
     const total = groups.reduce((sum, g) => sum + g.items.length, 0);
-    return { value: SearchResultSchema.parse({ query: needle, total, truncated: total >= limit, groups }), stale: inputsStale || transactionsRes.stale };
+    return { value: SearchResultSchema.parse({ query: needle, total, truncated: total >= searchLimit, groups }), stale: inputsStale };
   }
 
   throw gatewayError(404, 'not_found', 'Unknown finance endpoint.');
@@ -531,7 +529,7 @@ async function handleFinanceRead(segment: string, req: GatewayRequest, config: G
     return json(200, { ok: true, data: value }, stale ? { 'x-finance-stale': '1' } : undefined);
   }
 
-  const { value, stale } = await cachedRead(segment, req.query, config, deps, cache);
+  const { value, stale } = await cachedRead(segment, req.query, config, deps, cache, new ReadSnapshot());
   return json(200, { ok: true, data: value }, stale ? { 'x-finance-stale': '1' } : undefined);
 }
 
@@ -649,7 +647,7 @@ async function handleMutation(req: GatewayRequest, config: GatewayConfig, deps: 
   if (!config.writesEnabled) {
     throw gatewayError(503, 'writes_disabled', writeBlockReason(config) ?? 'Writes are disabled.');
   }
-  if (!financeConfigured(config)) throw gatewayError(503, 'config_missing', 'The Sheets upstream is not configured on the server.');
+  if (!financeConfigured(config)) throw gatewayError(503, 'config_missing', 'The finance backend is not configured on the server.');
 
   const match = path.match(route.pattern);
   const entityId = match?.[1] ? decodeURIComponent(match[1]) : undefined;
@@ -685,7 +683,7 @@ async function handleMutation(req: GatewayRequest, config: GatewayConfig, deps: 
   // URL's value.
   if (entityId) body.id = entityId;
 
-  const result = await callWrite(
+  const result = await writeFinance(
     { action: route.key, body, actor: identity.actor, source: req.source ?? (identity.actor === 'owner-native' ? 'mobile' : 'web'), requestId },
     config,
     deps.fetchAppsScript ?? fetch,

@@ -501,6 +501,7 @@ export const ServiceHealthSchema = z.object({
   writeBlockReason: z.string().optional(),
   authConfigured: z.boolean(),
   financeConfigured: z.boolean(),
+  backend: z.enum(['apps-script', 'supabase']).optional(),
   ownerEmail: z.string().optional(),
   appSheets: z.array(z.object({ name: z.string(), exists: z.boolean(), managed: z.boolean() })),
   /** Present only when the deployment is misconfigured. */
@@ -522,6 +523,7 @@ export const ServiceHealthSchema = z.object({
       missingAction: z.string().optional(),
     })
     .optional(),
+  supabase: z.object({ reachable: z.boolean(), error: z.string().optional() }).optional(),
 });
 
 /**

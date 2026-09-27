@@ -3,11 +3,18 @@
 ## Shape
 
 ```text
+Supabase/Postgres  ── primary ──┐
+      jsonb entities +          │  FINANCE_DATA_BACKEND
+      projected, indexed        │  (deployment switch, no code change)
+      columns; atomic write RPCs│
 Google Sheet (Finance Tracker — Master)
-      ↓  batched getValues / getDisplayValues, header-verified
-google-apps-script/Lib.gs      pure logic, unit-tested from Node
-google-apps-script/Code.gs     doGet/doPost router, LockService, idempotency, audit
+      ↓  batched getValues / getDisplayValues, header-verified   ── rollback,
+google-apps-script/Lib.gs      pure logic, unit-tested from Node     migration and
+google-apps-script/Code.gs     doGet/doPost router, LockService      Drive metadata
       ↑  server-to-server only — the token lives in gateway env, never in a client
+api/_lib/storage.ts            the storage seam: readFinance / writeFinance / searchFinance
+api/_lib/supabase.ts           PostgREST adapter (the only module that knows it)
+api/_lib/apps-script.ts        the only module that knows Apps Script actions + token
 api/_lib/handler.ts            the gateway: one pure request→response function
       ↑  httpOnly session cookie (web + mobile)  |  Bearer + scopes (remote MCP)
 packages/sheets-client         the one typed client: validated reads and writes
@@ -20,15 +27,22 @@ packages/finance-engine        integer-cent math, analytics, forecast, invoices
 packages/types                 re-exports of the engine's domain types
 ```
 
+The gateway never branches on the backend: it calls `readFinance` / `writeFinance` /
+`searchFinance`, which dispatch to Postgres or to Apps Script. Switching backends is
+therefore a configuration change, not a code change, and the public contract is
+identical either way. See [supabase-migration.md](supabase-migration.md) for the
+import → verify → cutover → rollback sequence.
+
 **There is exactly one finance implementation.** The web app, the mobile app and
 the MCP server all call `handleGateway`. None of them reimplements a calculation
 or a mutation rule.
 
 ## Layers and boundaries
 
-- **UI never names an Apps Script action.** Components use the typed client.
-  The only code that knows the Apps Script action names and the token is
-  `api/_lib/apps-script.ts` and `google-apps-script/Code.gs`.
+- **UI never names a backend action.** Components use the typed client. The only
+  code that knows the Apps Script action names and the token is
+  `api/_lib/apps-script.ts` and `google-apps-script/Code.gs`; the only code that
+  knows PostgREST exists is `api/_lib/supabase.ts`.
 - **All financial math lives in `packages/finance-engine`.** Integer cents
   throughout; floats appear only at a human input boundary and in a Sheet's
   `Shuma` display cell. Pages format; they never compute.
@@ -37,8 +51,12 @@ or a mutation rule.
   changed sheet layout surfaces as a typed `sheet_mismatch`, never as garbage
   numbers.
 - **The gateway is the only trust boundary that matters.** It authenticates,
-  scopes, rate-limits, validates, caches, and forwards. The Apps Script layer
+  scopes, rate-limits, validates, caches, and forwards. The storage layer
   re-validates independently: two independent checks, not one.
+- **Money moves atomically or not at all.** A transaction row, its account-balance
+  effect, any linked write and the audit entry are applied by one database
+  transaction (`finance_apply_write`), with integer cents and an optimistic
+  `sync_version` check. Sheets keeps its `LockService` for the same guarantee.
 
 ## Data source modes
 

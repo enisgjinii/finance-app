@@ -1,17 +1,20 @@
 # Finance Tracker — Master
 
 Private personal + sole-proprietor finance platform for Enis Gjini B.I.
-Google Sheet → Apps Script → secure gateway → React web, Expo mobile, and an MCP
+Supabase/Postgres (or Google Sheets rollback) → secure gateway → React web, Expo mobile, and an MCP
 server for ChatGPT, Cursor, Claude Code and OpenCode.
 
 **One finance implementation.** Every surface — web, mobile, MCP — calls the same
-gateway, which calls the same Apps Script layer. Nothing is reimplemented per
-client.
+gateway, which calls the same pluggable storage layer. Nothing is reimplemented per
+client. Supabase/Postgres is the primary database; Google Sheets stays available as
+the rollback backend and the Google Drive metadata helper, switched with one
+environment variable (`FINANCE_DATA_BACKEND`) and no code change.
 
 ## What it does
 
-- **Reads** the real workbook: dashboard, transactions, accounts, pending
-  payments, debts, budget, car goal, analytics, clients, invoices.
+- **Reads** the real data: dashboard, transactions, accounts, pending
+  payments, debts, budget, car goal, analytics, clients, invoices — from Postgres
+  (or the workbook, while rolled back).
 - **Writes** safely: transactions, pending payments, debts, budget limits, car
   goal, clients, invoices, recurring rules, settings — with idempotency,
   optimistic concurrency, void-instead-of-delete, an audit trail and a
@@ -73,9 +76,12 @@ packages/
 google-apps-script/
   Lib.gs                 pure logic, unit-tested from Node
   Code.gs                router, LockService, idempotency, audit, sheet access
+supabase/
+  migrations/           schema + atomic write/idempotency/search SQL
+scripts/supabase/       import from Sheets, parity verification
 tests/
-  gateway/               76 tests
-  apps-script/           81 tests against the real deployed sources
+  gateway/               gateway, Supabase adapter, storage seam, row projection
+  apps-script/           tests against the real deployed sources
   web/                   drive-id parsing, i18n parity, mock + live browser checks
   mobile/                the offline write-queue retry policy
 docs/                    architecture, write model, sheet map, security, MCP, …
@@ -84,8 +90,11 @@ docs/                    architecture, write model, sheet map, security, MCP, �
 ## Safety properties
 
 - Money is integer cents end to end; EUR and USD are never converted.
-- The browser and the phone never hold the Apps Script URL or token. The phone
-  holds only the session cookie, in the device keystore, behind a biometric gate.
+- The browser and the phone never hold the Apps Script URL or token, and never hold
+  the Supabase service-role key. The phone holds only the session cookie, in the device
+  keystore, behind a biometric gate. The gateway is the sole trusted data access layer.
+- A transaction row, its account-balance effect and its audit entry commit in ONE
+  database transaction, so a committed financial change is always complete and audited.
 - A receipt is attached by Drive id; the name, type and size are resolved from
   Drive server-side, so a client cannot assert something untrue about a file.
 - Writes require an owner session, are scope-checked, CSRF-checked,
@@ -105,6 +114,7 @@ docs/                    architecture, write model, sheet map, security, MCP, �
 | [sheet-map.md](docs/sheet-map.md) | every sheet, its read/write policy, every app-managed column |
 | [security.md](docs/security.md) | threat model, controls, secrets, maintenance and recovery |
 | [google-sheets-integration.md](docs/google-sheets-integration.md) | Apps Script setup, redeploying, verification |
+| [supabase-migration.md](docs/supabase-migration.md) | schema, import, verify, cutover, rollback |
 | [mcp.md](docs/mcp.md) | tools, resources, scopes, local + remote connection |
 | [invoices.md](docs/invoices.md) | invoice model, money rules, workflow, PDF |
 | [deployment.md](docs/deployment.md) | Vercel, OAuth, MCP and mobile deployment |

@@ -35,6 +35,7 @@ var READ_ACTIONS = {
   getSettings: 1,
   getAuditLog: 1,
   getForecastInput: 1,
+  getDriveFileMetadata: 1,
   search: 1
 };
 
@@ -159,6 +160,7 @@ function runRead_(action, params) {
     case 'getSettings': return getSettings_();
     case 'getAuditLog': return getAuditLog_(params);
     case 'getForecastInput': return getForecastInput_();
+    case 'getDriveFileMetadata': return getDriveFileMetadata_(params);
     case 'search': return search_(params);
     default: throw apiError_('invalid_action', 'Unsupported action.');
   }
@@ -844,6 +846,12 @@ function resolveDriveAttachment_(fileId) {
       createdAt: new Date(nowMs_()).toISOString()
     }
   };
+}
+
+function getDriveFileMetadata_(params) {
+  var resolved = resolveDriveAttachment_(params && params.fileId);
+  if (!resolved.ok) throw apiError_(resolved.code, resolved.message);
+  return resolved.ref;
 }
 
 function attachReceipt_(body, actor, source, requestId, idempotencyKey) {
