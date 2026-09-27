@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Languages, Moon, Plus } from 'lucide-react';
 import { Header } from '../components/layout/Header';
@@ -15,17 +15,24 @@ import { QueryError } from '../components/common/QueryState';
 import { IS_MOCK } from '../services/financeApi';
 import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
-import { DashboardPage } from '../pages/DashboardPage';
-// Every non-landing route is a separate chunk: the initial Dashboard load does
-// not ship the invoice, planning, settings or MCP code paths (or their heavy
-// dependencies). Dashboard stays eager because it is the first paint.
-const AccountsPage = lazy(() => import('../pages/AccountsPage').then((m) => ({ default: m.AccountsPage })));
-const BusinessPage = lazy(() => import('../pages/BusinessPage').then((m) => ({ default: m.BusinessPage })));
-const InvoicesPage = lazy(() => import('../pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage })));
-const PlanningPage = lazy(() => import('../pages/PlanningPage').then((m) => ({ default: m.PlanningPage })));
-const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-const TransactionsPage = lazy(() => import('../pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })));
-const IntegrationsPage = lazy(() => import('../pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })));
+// Pages are separate chunks so the shell and first loading state do not ship
+// invoice, planning, settings, MCP, or dashboard-only code up front.
+const loadDashboard = () => import('../pages/DashboardPage').then((m) => ({ default: m.DashboardPage }));
+const loadAccounts = () => import('../pages/AccountsPage').then((m) => ({ default: m.AccountsPage }));
+const loadBusiness = () => import('../pages/BusinessPage').then((m) => ({ default: m.BusinessPage }));
+const loadInvoices = () => import('../pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage }));
+const loadPlanning = () => import('../pages/PlanningPage').then((m) => ({ default: m.PlanningPage }));
+const loadSettings = () => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+const loadTransactions = () => import('../pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage }));
+const loadIntegrations = () => import('../pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage }));
+const DashboardPage = lazy(loadDashboard);
+const AccountsPage = lazy(loadAccounts);
+const BusinessPage = lazy(loadBusiness);
+const InvoicesPage = lazy(loadInvoices);
+const PlanningPage = lazy(loadPlanning);
+const SettingsPage = lazy(loadSettings);
+const TransactionsPage = lazy(loadTransactions);
+const IntegrationsPage = lazy(loadIntegrations);
 // Overlays are only mounted on a user action, so they are loaded on demand
 // instead of riding along in the first-paint chunk.
 const TransactionEditor = lazy(() => import('../components/common/TransactionEditor').then((m) => ({ default: m.TransactionEditor })));
@@ -49,21 +56,21 @@ export default function App() {
   const [query, setQuery] = useState('');
   const { notify } = useToast();
 
-  const goto = (next: PageKey) => {
+  const goto = useCallback((next: PageKey) => {
     setPage(next);
     setNavOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
   const openEditor = (preset: { type?: TransactionType; scope?: Scope } = {}) =>
     setEditor({ presetType: preset.type, presetScope: preset.scope });
 
   /** The overview "add" button is context-aware, exactly as in the prototype. */
-  const handlePageAdd = (preset?: { type?: 'expense' | 'income' }) => {
+  const handlePageAdd = useCallback((preset?: { type?: 'expense' | 'income' }) => {
     if (page === 'Business') return openEditor({ type: 'income', scope: 'business' });
     if (page === 'Invoices') return goto('Invoices');
     openEditor({ type: preset?.type, scope: scope === 'business' ? 'business' : scope === 'personal' ? 'personal' : undefined });
-  };
+  }, [goto, page, scope]);
 
   // Global ⌘K / Ctrl+K opens the command palette.
   useEffect(() => {
@@ -75,6 +82,28 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Warm route chunks after the first interaction point so navigation does not
+  // pay a network round-trip for every page while keeping the initial bundle small.
+  useEffect(() => {
+    const warmRoutes = () => {
+      void Promise.all([loadDashboard(), loadAccounts(), loadBusiness(), loadInvoices(), loadPlanning(), loadSettings(), loadTransactions(), loadIntegrations()]);
+    };
+    const idle = window.setTimeout(warmRoutes, 1500);
+    return () => window.clearTimeout(idle);
+  }, []);
+
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setShowPalette(false);
+      setNavOpen(false);
+      setEditor(null);
+      setOpenTransactionId(null);
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
   }, []);
 
   const paletteActions = useMemo<PaletteAction[]>(
@@ -109,7 +138,7 @@ export default function App() {
       case 'Overview':
         return <DashboardPage scope={scope} setScope={setScope} onNavigate={goto} onOpenTransaction={setOpenTransactionId} />;
       case 'Transactions':
-        return <TransactionsPage query={query} onAdd={handlePageAdd} onOpenTransaction={setOpenTransactionId} />;
+        return <TransactionsPage query={query} onQueryChange={setQuery} onAdd={handlePageAdd} onOpenTransaction={setOpenTransactionId} />;
       case 'Accounts':
         return <AccountsPage />;
       case 'Business':
@@ -166,7 +195,7 @@ export default function App() {
           onToggleNav={() => setNavOpen((open) => !open)}
         />
         <AnimatePresence mode="wait">
-          <motion.div key={page} {...enter}>
+          <motion.div key={page} {...enter} transition={{ duration: 0.16, ease: 'easeOut' }}>
             <Suspense fallback={<DashboardSkeleton />}>{renderPage()}</Suspense>
           </motion.div>
         </AnimatePresence>

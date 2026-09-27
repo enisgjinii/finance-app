@@ -63,7 +63,9 @@ import {
  * real mutations — so mock mode exercises the entire client pipeline.
  */
 
-const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+// Keep mock mode responsive enough for UI profiling; network latency belongs
+// to the gateway transport, not to the deterministic in-memory fixture.
+const delay = (ms = 24) => new Promise((r) => setTimeout(r, ms));
 const ok = (data: unknown) => ({ ok: true as const, data });
 const entity = (value: unknown) => ({ ok: true as const, entity: value, replayed: false });
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });

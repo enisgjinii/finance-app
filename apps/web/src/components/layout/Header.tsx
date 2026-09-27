@@ -40,7 +40,7 @@ export function Header({
 
   return (
     <header>
-      <button className="mobile-menu" onClick={onToggleNav} aria-label={t('header.navAria')}>
+      <button type="button" className="mobile-menu" onClick={onToggleNav} aria-label={t('header.navAria')}>
         <Menu />
       </button>
       <div>
@@ -77,7 +77,7 @@ export function Header({
         <button className="icon-btn theme-toggle keep" title={t('header.themeAria')} aria-label={t('header.themeAria')} onClick={toggleTheme}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
         </button>
-        <button className="primary" onClick={onAdd}>
+        <button type="button" className="primary" onClick={onAdd}>
           <Plus size={17} />
           <span>{t('actions.addTransaction')}</span>
         </button>

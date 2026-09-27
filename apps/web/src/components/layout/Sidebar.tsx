@@ -21,18 +21,18 @@ export function Sidebar({ page, onNavigate }: { page: PageKey; onNavigate: (p: P
       </div>
       <nav>
         {NAV_PAGES.map(({ key, labelKey, Icon }) => (
-          <button className={page === key ? 'active' : ''} onClick={() => onNavigate(key)} key={key}>
+          <button type="button" aria-current={page === key ? 'page' : undefined} className={page === key ? 'active' : ''} onClick={() => onNavigate(key)} key={key}>
             <Icon size={17} />
             {t(labelKey)}
           </button>
         ))}
       </nav>
       <div className="sidebar-bottom">
-        <button onClick={() => onNavigate('Invoices')}>
+        <button type="button" onClick={() => onNavigate('Invoices')}>
           <Receipt size={17} />
           {t('nav.invoices')}
         </button>
-        <button onClick={() => onNavigate('Settings')}>
+        <button type="button" onClick={() => onNavigate('Settings')}>
           <Settings size={17} />
           {t('nav.settings')}
         </button>

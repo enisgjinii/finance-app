@@ -3,10 +3,11 @@ import type { AuditQuery, InvoicesQuery, TransactionsQuery } from '@finance/shee
 import type { Account, AnalyticsSummaryLike, CarGoal, Client, Debt, InvoicePage, PendingPayment, RecurringRule, Transaction, TransactionPage } from '../lib/types';
 import { getFinanceApi } from '../services/financeApi';
 import { qk } from '../lib/queryKeys';
+import { CACHE } from '../lib/queryClient';
 
 /** Pagination-aware key: every page/filter combination caches independently. */
 export const useDashboard = () =>
-  useQuery({ queryKey: qk.dashboard, queryFn: () => getFinanceApi().dashboard.get() });
+  useQuery({ queryKey: qk.dashboard, queryFn: () => getFinanceApi().dashboard.get(), staleTime: CACHE.dashboard });
 
 export const useOverview = () => useQuery({ queryKey: qk.overview, queryFn: () => getFinanceApi().overview.get(), staleTime: 30_000 });
 

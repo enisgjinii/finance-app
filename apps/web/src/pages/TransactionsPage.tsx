@@ -25,10 +25,12 @@ const TYPE_KEYS: Record<string, MessageKey> = {
 
 export function TransactionsPage({
   query,
+  onQueryChange,
   onAdd,
   onOpenTransaction,
 }: {
   query: string;
+  onQueryChange: (value: string) => void;
   onAdd: () => void;
   onOpenTransaction: (id: string) => void;
 }) {
@@ -64,22 +66,19 @@ export function TransactionsPage({
 
   return (
     <section className="page">
-      <div className="page-title">
-        <div>
-          <span className="label">{t('transactions.eyebrow')}</span>
-          <h2>{t('nav.transactions')}</h2>
-        </div>
-        <button className="primary" onClick={onAdd}>
-          <Plus size={17} />
-          {t('actions.addTransaction')}
-        </button>
-      </div>
-
-      <div className="toolbar">
-        <div className="search inline">
-          <Search size={16} />
-          <input value={query} readOnly placeholder={t('transactions.searchPlaceholder')} aria-label={t('transactions.searchPlaceholder')} />
-        </div>
+      <div className="transactions-toolbar">
+        <div className="transactions-toolbar-main">
+          <div className="toolbar-search search inline">
+            <Search size={16} />
+            <input
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              placeholder={t('transactions.searchPlaceholder')}
+              aria-label={t('transactions.searchPlaceholder')}
+              type="search"
+            />
+          </div>
+          <div className="filter-group">
         <Select
           value={month}
           ariaLabel={t('transactions.allMonths')}
@@ -118,34 +117,36 @@ export function TransactionsPage({
             { value: 'mixed', label: t('modal.mixed') },
           ]}
         />
-      </div>
-
-      <div className="toolbar">
-        <label>
-          {t('transactions.from')}
-          <input type="date" value={startDate} onChange={(event) => reset(setStartDate)(event.target.value)} max={endDate || undefined} />
-        </label>
-        <label>
-          {t('transactions.to')}
-          <input type="date" value={endDate} onChange={(event) => reset(setEndDate)(event.target.value)} min={startDate || undefined} />
-        </label>
-        {(startDate || endDate || month || account || category || type || scope) && (
-          <button
-            className="link"
-            onClick={() => {
-              setStartDate('');
-              setEndDate('');
-              setMonth('');
-              setAccount('');
-              setCategory('');
-              setType('');
-              setScope('');
-              setPage(1);
-            }}
-          >
-            {t('transactions.clearFilters')}
-          </button>
-        )}
+          </div>
+        </div>
+        <div className="date-filters">
+          <label>
+            {t('transactions.from')}
+            <input type="date" value={startDate} onChange={(event) => reset(setStartDate)(event.target.value)} max={endDate || undefined} />
+          </label>
+          <label>
+            {t('transactions.to')}
+            <input type="date" value={endDate} onChange={(event) => reset(setEndDate)(event.target.value)} min={startDate || undefined} />
+          </label>
+          {(startDate || endDate || month || account || category || type || scope) && (
+            <button
+              type="button"
+              className="clear-filters"
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+                setMonth('');
+                setAccount('');
+                setCategory('');
+                setType('');
+                setScope('');
+                setPage(1);
+              }}
+            >
+              {t('transactions.clearFilters')}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="panel table">

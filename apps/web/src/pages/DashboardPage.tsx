@@ -37,7 +37,6 @@ export function DashboardPage({
   const dashboard = useDashboard();
   const overview = useOverview();
   const analytics = useAnalytics('EUR');
-  const forecast = useForecast('EUR');
   const settings = readSettings();
 
   if (dashboard.isPending) return <DashboardSkeleton />;
