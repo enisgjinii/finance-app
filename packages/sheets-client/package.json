@@ -12,7 +12,7 @@
  "dependencies": {
   "@finance/engine": "*",
   "@finance/validation": "*",
-  "zod": "latest"
+  "zod": "^4.6.7"
  },
  "scripts": {
   "typecheck": "tsc -p ."
