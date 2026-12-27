@@ -34,7 +34,7 @@ jobs:
 
       # A lockfile change must be committed, or the cache hides a stale install.
       - name: Cache npm download
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
