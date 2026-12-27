@@ -12,18 +12,18 @@
     "@finance/engine": "*",
     "@finance/sheets-client": "*",
     "@finance/validation": "*",
-    "@tanstack/react-query": "latest",
-    "@vitejs/plugin-react": "latest",
-    "framer-motion": "latest",
-    "lucide-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "vite": "latest",
-    "zod": "latest"
+    "@tanstack/react-query": "^5.108.9",
+    "@vitejs/plugin-react": "^6.4.0",
+    "framer-motion": "*",
+    "lucide-react": "^1.96.0",
+    "react": "*",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "latest"
+    "typescript": "*"
   }
 }
